@@ -31,6 +31,8 @@ func Init() {
 	log := logger.New("debug")
 	cfg := config.New(log, "config/dev.yaml")
 
+	runMigrations(log, cfg.DBConn)
+
 	if err := run(log, cfg); err != nil {
 		log.Fatal().Err(err).Msg("Failed to start server")
 	}

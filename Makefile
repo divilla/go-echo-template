@@ -58,9 +58,9 @@ format: ### Run code formatter
 	gci write . --skip-generated -s standard -s default
 .PHONY: format
 
-run: deps swag-v1 ### run server with updated swagger docs
+run: deps swag-v1 ### run server with migrations and updated swagger docs
 	go mod download && \
-	CGO_ENABLED=0 go run ./cmd/server
+	CGO_ENABLED=0 go run -tags migrate ./cmd/server
 .PHONY: run
 
 docker-rm-volume: ### remove docker volume
@@ -83,13 +83,19 @@ integration-test: ### run integration-test
 	go clean -testcache && go test -v ./integration-test/...
 .PHONY: integration-test
 
+MIGRATE_DB_URL = $(or $(PG_URL),$(DB_CONN))
+
 migrate-create:  ### create new migration
 	migrate create -ext sql -dir migrations '$(word 2,$(MAKECMDGOALS))'
 .PHONY: migrate-create
 
 migrate-up: ### migration up
-	migrate -path migrations -database '$(PG_URL)?sslmode=disable' up
+	migrate -path migrations -database '$(MIGRATE_DB_URL)?sslmode=disable' up
 .PHONY: migrate-up
+
+migrate-down: ### migration down (1 step)
+	migrate -path migrations -database '$(MIGRATE_DB_URL)?sslmode=disable' down 1
+.PHONY: migrate-down
 
 bin-deps: ### install tools
 	go install tool
@@ -100,5 +106,5 @@ pre-commit: format linter-golangci test ### run mandatory quality gates
 .PHONY: pre-commit
 
 import-db-init:
-	psql -h localhost -U postgres -v ON_ERROR_STOP=1 -d tarnford -f db/sql/init.sql
+	psql -h localhost -U postgres -v ON_ERROR_STOP=1 -d todos -f db/sql/init.sql
 .PHONY: import-db-init
