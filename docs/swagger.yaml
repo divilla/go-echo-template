@@ -1,0 +1,208 @@
+basePath: /api/v1
+definitions:
+  github_com_divilla_go-echo-template_internal_models.ErrorResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  github_com_divilla_go-echo-template_internal_models.Todo:
+    properties:
+      completed:
+        type: boolean
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: integer
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  github_com_divilla_go-echo-template_internal_models.TodoCreateRequest:
+    properties:
+      completed:
+        type: boolean
+      description:
+        type: string
+      title:
+        type: string
+    required:
+    - title
+    type: object
+  github_com_divilla_go-echo-template_internal_models.TodoIDRequest:
+    properties:
+      id:
+        type: integer
+    type: object
+  github_com_divilla_go-echo-template_internal_models.TodoUpdateRequest:
+    properties:
+      completed:
+        type: boolean
+      description:
+        type: string
+      id:
+        type: integer
+      title:
+        type: string
+    required:
+    - title
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: Todo RPC API built with Echo v5.
+  title: Go Echo Template API
+  version: "1.0"
+paths:
+  /todos/create:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new todo.
+      parameters:
+      - description: Todo payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.TodoCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.Todo'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+      summary: Create todo
+      tags:
+      - todos
+  /todos/delete:
+    post:
+      consumes:
+      - application/json
+      description: Deletes a todo by ID.
+      parameters:
+      - description: Todo ID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.TodoIDRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+      summary: Delete todo
+      tags:
+      - todos
+  /todos/get:
+    post:
+      consumes:
+      - application/json
+      description: Returns a single todo by ID.
+      parameters:
+      - description: Todo ID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.TodoIDRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.Todo'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+      summary: Get todo
+      tags:
+      - todos
+  /todos/list:
+    post:
+      description: Returns all todos.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.Todo'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+      summary: List todos
+      tags:
+      - todos
+  /todos/update:
+    post:
+      consumes:
+      - application/json
+      description: Updates an existing todo.
+      parameters:
+      - description: Todo update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.TodoUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.Todo'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_divilla_go-echo-template_internal_models.ErrorResponse'
+      summary: Update todo
+      tags:
+      - todos
+swagger: "2.0"
