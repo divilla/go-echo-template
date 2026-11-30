@@ -1,8 +1,6 @@
 package config
 
 import (
-	"fmt"
-
 	"github.com/ilyakaznacheev/cleanenv"
 	"github.com/rs/zerolog"
 )
@@ -28,7 +26,7 @@ func New(log *zerolog.Logger, filename string) *Config {
 		log.Warn().Err(err).Msg("env config error")
 	}
 
-	fmt.Printf("%+v\n", cfg)
+	log.Debug().Interface("config", cfg).Msg("loaded config")
 
 	return &cfg
 }

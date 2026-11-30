@@ -52,6 +52,7 @@ func (s *Service) GetTodo(ctx context.Context, req models.TodoIDRequest) (models
 	if err := s.validateStruct(req); err != nil {
 		return models.Todo{}, err
 	}
+
 	return s.repo.Get(ctx, req.ID)
 }
 
@@ -59,9 +60,11 @@ func (s *Service) GetTodo(ctx context.Context, req models.TodoIDRequest) (models
 func (s *Service) CreateTodo(ctx context.Context, req models.TodoCreateRequest) (models.Todo, error) {
 	req.Title = strings.TrimSpace(req.Title)
 	req.Description = strings.TrimSpace(req.Description)
+
 	if err := s.validateStruct(req); err != nil {
 		return models.Todo{}, err
 	}
+
 	return s.repo.Create(ctx, req)
 }
 
@@ -69,9 +72,11 @@ func (s *Service) CreateTodo(ctx context.Context, req models.TodoCreateRequest) 
 func (s *Service) UpdateTodo(ctx context.Context, req models.TodoUpdateRequest) (models.Todo, error) {
 	req.Title = strings.TrimSpace(req.Title)
 	req.Description = strings.TrimSpace(req.Description)
+
 	if err := s.validateStruct(req); err != nil {
 		return models.Todo{}, err
 	}
+
 	return s.repo.Update(ctx, req)
 }
 
@@ -80,6 +85,7 @@ func (s *Service) DeleteTodo(ctx context.Context, req models.TodoIDRequest) erro
 	if err := s.validateStruct(req); err != nil {
 		return err
 	}
+
 	return s.repo.Delete(ctx, req.ID)
 }
 
@@ -87,5 +93,6 @@ func (s *Service) validateStruct(v any) error {
 	if err := s.validate.Struct(v); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
+
 	return nil
 }

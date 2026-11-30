@@ -3,7 +3,7 @@ package models
 import "time"
 
 type (
-	// Todo represents a row in the todo table.
+	// Record for a row in the todo table.
 	Todo struct {
 		ID          int64     `json:"id"`
 		Title       string    `json:"title"`

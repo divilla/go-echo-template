@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	_ "github.com/divilla/go-echo-template/docs"
+	_ "github.com/divilla/go-echo-template/docs" // Register generated Swagger docs.
 	"github.com/divilla/go-echo-template/internal/models"
 	"github.com/divilla/go-echo-template/internal/todos"
 	"github.com/divilla/go-echo-template/pkg/config"
@@ -17,6 +17,8 @@ import (
 	"github.com/rs/zerolog"
 	echoSwagger "github.com/swaggo/echo-swagger/v2"
 )
+
+const dbConnectTimeout = 10 * time.Second
 
 // Init initializes dependencies, registers routes, and starts the HTTP server.
 //
@@ -29,10 +31,16 @@ func Init() {
 	log := logger.New("debug")
 	cfg := config.New(log, "config/dev.yaml")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := run(log, cfg); err != nil {
+		log.Fatal().Err(err).Msg("Failed to start server")
+	}
+}
+
+func run(log *zerolog.Logger, cfg *config.Config) error {
+	ctx, cancel := context.WithTimeout(context.Background(), dbConnectTimeout)
 	defer cancel()
 
-	pool := db.Pool(log, ctx, cfg.DBConn)
+	pool := db.Pool(ctx, log, cfg.DBConn)
 	defer pool.Close()
 
 	e := echo.New()
@@ -49,8 +57,10 @@ func Init() {
 	todos.NewAPI(e, todoService)
 
 	if err := e.Start(":" + cfg.Port); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal().Err(err).Msg("Failed to start server")
+		return err
 	}
+
+	return nil
 }
 
 func hello(c *echo.Context) error {
@@ -67,8 +77,7 @@ func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 			message = http.StatusText(code)
 		}
 
-		var he *echo.HTTPError
-		if errors.As(err, &he) {
+		if he, ok := errors.AsType[*echo.HTTPError](err); ok {
 			code = he.Code
 			if he.Message != "" {
 				message = he.Message

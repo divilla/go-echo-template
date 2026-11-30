@@ -34,11 +34,13 @@ func (r *Repo) List(ctx context.Context) ([]models.Todo, error) {
 	defer rows.Close()
 
 	items := make([]models.Todo, 0)
+
 	for rows.Next() {
 		item, err := scanTodo(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		items = append(items, item)
 	}
 
@@ -55,6 +57,7 @@ func (r *Repo) Get(ctx context.Context, id int64) (models.Todo, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return models.Todo{}, ErrNotFound
 	}
+
 	return item, err
 }
 
@@ -81,6 +84,7 @@ func (r *Repo) Update(ctx context.Context, req models.TodoUpdateRequest) (models
 	if errors.Is(err, pgx.ErrNoRows) {
 		return models.Todo{}, ErrNotFound
 	}
+
 	return item, err
 }
 
@@ -93,14 +97,17 @@ func (r *Repo) Delete(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+
 	return nil
 }
 
 func scanTodo(row pgx.Row) (models.Todo, error) {
 	var item models.Todo
+
 	err := row.Scan(
 		&item.ID,
 		&item.Title,
@@ -109,5 +116,6 @@ func scanTodo(row pgx.Row) (models.Todo, error) {
 		&item.CreatedAt,
 		&item.UpdatedAt,
 	)
+
 	return item, err
 }

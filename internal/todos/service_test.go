@@ -11,7 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var errDBFailure = errors.New("db failure")
+
 func TestServiceRejectsInvalidInput(t *testing.T) {
+	t.Parallel()
+
 	repo := &fakeTodoRepository{}
 	service := NewService(repo)
 	ctx := context.Background()
@@ -41,6 +45,8 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 }
 
 func TestServiceNormalizesAndDelegatesRequests(t *testing.T) {
+	t.Parallel()
+
 	repo := &fakeTodoRepository{}
 	service := NewService(repo)
 	ctx := context.Background()
@@ -94,7 +100,8 @@ func TestServiceNormalizesAndDelegatesRequests(t *testing.T) {
 }
 
 func TestServicePropagatesRepositoryErrors(t *testing.T) {
-	boom := errors.New("db failure")
+	t.Parallel()
+
 	ctx := context.Background()
 
 	repo := &fakeTodoRepository{err: ErrNotFound}
@@ -109,12 +116,12 @@ func TestServicePropagatesRepositoryErrors(t *testing.T) {
 	err = service.DeleteTodo(ctx, models.TodoIDRequest{ID: 42})
 	require.ErrorIs(t, err, ErrNotFound)
 
-	repo.err = boom
+	repo.err = errDBFailure
 	_, err = service.ListTodos(ctx)
-	require.ErrorIs(t, err, boom)
+	require.ErrorIs(t, err, errDBFailure)
 
 	_, err = service.CreateTodo(ctx, models.TodoCreateRequest{Title: "Title"})
-	require.ErrorIs(t, err, boom)
+	require.ErrorIs(t, err, errDBFailure)
 }
 
 func assertValidationError(t *testing.T, err error, field, tag string) {
@@ -141,27 +148,33 @@ type fakeTodoRepository struct {
 func (r *fakeTodoRepository) List(_ context.Context) ([]models.Todo, error) {
 	r.calls++
 	r.listed = true
+
 	if r.err != nil {
 		return nil, r.err
 	}
+
 	return []models.Todo{}, nil
 }
 
 func (r *fakeTodoRepository) Get(_ context.Context, id int64) (models.Todo, error) {
 	r.calls++
 	r.gotID = id
+
 	if r.err != nil {
 		return models.Todo{}, r.err
 	}
+
 	return models.Todo{ID: id, Title: "Todo"}, nil
 }
 
 func (r *fakeTodoRepository) Create(_ context.Context, req models.TodoCreateRequest) (models.Todo, error) {
 	r.calls++
 	r.createdReq = req
+
 	if r.err != nil {
 		return models.Todo{}, r.err
 	}
+
 	return models.Todo{
 		ID:          1,
 		Title:       req.Title,
@@ -173,9 +186,11 @@ func (r *fakeTodoRepository) Create(_ context.Context, req models.TodoCreateRequ
 func (r *fakeTodoRepository) Update(_ context.Context, req models.TodoUpdateRequest) (models.Todo, error) {
 	r.calls++
 	r.updatedReq = req
+
 	if r.err != nil {
 		return models.Todo{}, r.err
 	}
+
 	return models.Todo{
 		ID:          req.ID,
 		Title:       req.Title,
@@ -187,5 +202,6 @@ func (r *fakeTodoRepository) Update(_ context.Context, req models.TodoUpdateRequ
 func (r *fakeTodoRepository) Delete(_ context.Context, id int64) error {
 	r.calls++
 	r.deletedID = id
+
 	return r.err
 }
