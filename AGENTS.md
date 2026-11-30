@@ -9,7 +9,6 @@ Go HTTP API template built with **Echo v5** (`github.com/labstack/echo/v5`), **p
 ```text
 cmd/server/main.go        # Thin entrypoint calling app.Init()
 internal/app/init.go      # App bootstrap, Echo setup, Swagger metadata & /swagger/* route, feature wiring
-internal/app/migrate.go   # Optional startup DB migrations (compiled with `-tags migrate`)
 internal/models/          # Shared domain entities, request/response DTOs, and ErrorResponse
 internal/<feature>/       # Feature slice (reference implementation: internal/todos/)
   ├── api.go              # HTTP transport layer (Echo handlers + Swagger comments)
@@ -127,6 +126,6 @@ Do not consider a coding task complete until `make pre-commit` exits with status
 
 ### Other Useful `Makefile` Targets
 - `make fix-diff` — preview `go fix` suggestions without modifying files.
-- `make run` — tidy deps, regenerate Swagger docs, and run `./cmd/server` with `-tags migrate`.
-- `make migrate-create <name>` / `make migrate-up` / `make migrate-down` — create and apply SQL migrations in `migrations/`.
+- `make run` — tidy deps, regenerate Swagger docs, and run `./cmd/server`.
+- `make migrate-create <name>` / `make migrate-up` / `make migrate-down` — create and apply SQL migrations in `migrations/` (migrations are executed solely via `Makefile`, not Go application code).
 - `make help` — list all available targets.
