@@ -2,7 +2,7 @@
 .git
 .github
 config
-migrations
+db
 nginx
 
 .dockerignore

@@ -86,15 +86,15 @@ integration-test: ### run integration-test
 MIGRATE_DB_URL = $(or $(PG_URL),$(DB_CONN))
 
 migrate-create:  ### create new migration
-	migrate create -ext sql -dir migrations '$(word 2,$(MAKECMDGOALS))'
+	migrate create -ext sql -dir db/migrations '$(word 2,$(MAKECMDGOALS))'
 .PHONY: migrate-create
 
 migrate-up: ### migration up
-	migrate -path migrations -database '$(MIGRATE_DB_URL)?sslmode=disable' up
+	migrate -path db/migrations -database '$(MIGRATE_DB_URL)?sslmode=disable' up
 .PHONY: migrate-up
 
 migrate-down: ### migration down (1 step)
-	migrate -path migrations -database '$(MIGRATE_DB_URL)?sslmode=disable' down 1
+	migrate -path db/migrations -database '$(MIGRATE_DB_URL)?sslmode=disable' down 1
 .PHONY: migrate-down
 
 bin-deps: ### install tools

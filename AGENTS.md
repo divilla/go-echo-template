@@ -17,7 +17,7 @@ internal/<feature>/       # Feature slice (reference implementation: internal/to
   └── repo.go             # PostgreSQL persistence using pgxpool
 pkg/                      # Reusable infrastructure helpers (config, db, logger)
 docs/                     # Generated Swagger files (docs.go, swagger.json, swagger.yaml) — DO NOT edit by hand
-migrations/               # golang-migrate SQL migration files (*.up.sql / *.down.sql)
+db/migrations/            # golang-migrate SQL migration files (*.up.sql / *.down.sql)
 db/sql/                   # Manual SQL initialization scripts
 config/                   # Environment config files (gitignored)
 ```
@@ -127,5 +127,5 @@ Do not consider a coding task complete until `make pre-commit` exits with status
 ### Other Useful `Makefile` Targets
 - `make fix-diff` — preview `go fix` suggestions without modifying files.
 - `make run` — tidy deps, regenerate Swagger docs, and run `./cmd/server`.
-- `make migrate-create <name>` / `make migrate-up` / `make migrate-down` — create and apply SQL migrations in `migrations/` (migrations are executed solely via `Makefile`, not Go application code).
+- `make migrate-create <name>` / `make migrate-up` / `make migrate-down` — create and apply SQL migrations in `db/migrations/` (migrations are executed solely via `Makefile`, not Go application code).
 - `make help` — list all available targets.
