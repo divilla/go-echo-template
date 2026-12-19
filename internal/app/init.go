@@ -107,6 +107,11 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 		return nil, err
 	}
 
+	requestLogger, err := newRequestLogger()
+	if err != nil {
+		return nil, err
+	}
+
 	v, err := newValidator()
 	if err != nil {
 		return nil, err
@@ -117,7 +122,7 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 	e.HTTPErrorHandler = jsonErrorHandler(log)
 
 	e.Use(middleware.RequestID())
-	e.Use(middleware.RequestLogger())
+	e.Use(requestLogger)
 	e.Use(middleware.Recover())
 	e.Use(bodyLimit)
 
@@ -196,6 +201,66 @@ func redirectSwagger(c *echo.Context) error {
 	return c.Redirect(http.StatusFound, "/swagger/index.html")
 }
 
+func newRequestLogger() (echo.MiddlewareFunc, error) {
+	return middleware.RequestLoggerConfig{
+		LogLatency:       true,
+		LogRemoteIP:      true,
+		LogHost:          true,
+		LogMethod:        true,
+		LogURI:           true,
+		LogRequestID:     true,
+		LogUserAgent:     true,
+		LogStatus:        true,
+		LogContentLength: true,
+		LogResponseSize:  true,
+		HandleError:      true,
+		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
+			level := slog.LevelInfo
+			msg := "REQUEST"
+
+			if isServerError(v.Status, v.Error) {
+				level = slog.LevelError
+				msg = "REQUEST_ERROR"
+			}
+
+			attrs := []slog.Attr{
+				slog.String("method", v.Method),
+				slog.String("uri", v.URI),
+				slog.Int("status", v.Status),
+				slog.Duration("latency", v.Latency),
+				slog.String("host", v.Host),
+				slog.String("bytes_in", v.ContentLength),
+				slog.Int64("bytes_out", v.ResponseSize),
+				slog.String("user_agent", v.UserAgent),
+				slog.String("remote_ip", v.RemoteIP),
+				slog.String("request_id", v.RequestID),
+			}
+
+			if v.Error != nil {
+				attrs = append(attrs, slog.String("error", v.Error.Error()))
+			}
+
+			c.Logger().LogAttrs(c.Request().Context(), level, msg, attrs...)
+
+			return nil
+		},
+	}.ToMiddleware()
+}
+
+func isServerError(status int, err error) bool {
+	if status >= http.StatusInternalServerError {
+		return true
+	}
+
+	if err == nil {
+		return false
+	}
+
+	code, _ := resolveHTTPError(err)
+
+	return code >= http.StatusInternalServerError
+}
+
 func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 	return func(c *echo.Context, err error) {
 		if r, unwrapErr := echo.UnwrapResponse(c.Response()); unwrapErr == nil && r != nil && r.Committed {
@@ -203,11 +268,7 @@ func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 		}
 
 		reqID := c.Response().Header().Get(echo.HeaderXRequestID)
-
 		code, resp := resolveHTTPError(err)
-		if code >= http.StatusInternalServerError {
-			log.Error().Err(err).Str("request_id", reqID).Msg("request failed")
-		}
 
 		var writeErr error
 		if c.Request().Method == http.MethodHead {

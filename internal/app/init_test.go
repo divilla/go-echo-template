@@ -144,12 +144,10 @@ func TestJSONErrorHandler(t *testing.T) {
 		assert.Empty(t, rec.Body.String())
 	})
 
-	t.Run("masks 500 error details and logs error", func(t *testing.T) {
+	t.Run("masks 500 error details", func(t *testing.T) {
 		t.Parallel()
 
-		var buf bytes.Buffer
-
-		log := zerolog.New(&buf)
+		log := zerolog.Nop()
 		e := echo.New()
 		e.HTTPErrorHandler = jsonErrorHandler(&log)
 		e.GET("/boom", func(_ *echo.Context) error {
@@ -162,7 +160,6 @@ func TestJSONErrorHandler(t *testing.T) {
 
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		assert.JSONEq(t, `{"message":"Internal Server Error"}`, rec.Body.String())
-		assert.Contains(t, buf.String(), "unexpected boom")
 	})
 }
 
@@ -245,7 +242,7 @@ func TestCustomValidatorNestedJSONResponse(t *testing.T) {
 func TestEchoLoggingAndRequestID(t *testing.T) {
 	t.Parallel()
 
-	t.Run("routes echo request logs through zerolog and correlates request_id", func(t *testing.T) {
+	t.Run("logs 5xx once at error level with request_id", func(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
@@ -265,9 +262,14 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 		reqID := rec.Header().Get(echo.HeaderXRequestID)
 		require.NotEmpty(t, reqID)
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.Contains(t, buf.String(), `"request_id":"`+reqID+`"`)
-		assert.Contains(t, buf.String(), `"message":"request failed"`)
-		assert.Contains(t, buf.String(), `"message":"REQUEST_ERROR"`)
+		assert.JSONEq(t, `{"message":"Internal Server Error"}`, rec.Body.String())
+
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		require.Len(t, lines, 1)
+		assert.Contains(t, lines[0], `"level":"error"`)
+		assert.Contains(t, lines[0], `"message":"REQUEST_ERROR"`)
+		assert.Contains(t, lines[0], `"request_id":"`+reqID+`"`)
+		assert.Contains(t, lines[0], "unexpected boom")
 	})
 
 	t.Run("respects zerolog level for echo request logs", func(t *testing.T) {
@@ -286,6 +288,65 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.NotEmpty(t, rec.Header().Get(echo.HeaderXRequestID))
 		assert.Empty(t, buf.String())
+	})
+}
+
+func TestEchoRequestLogLevels(t *testing.T) {
+	t.Parallel()
+
+	t.Run("logs 4xx client errors once at info level", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+		require.NoError(t, err)
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/does-not-exist", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		reqID := rec.Header().Get(echo.HeaderXRequestID)
+		require.NotEmpty(t, reqID)
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		require.Len(t, lines, 1)
+		assert.Contains(t, lines[0], `"level":"info"`)
+		assert.Contains(t, lines[0], `"message":"REQUEST"`)
+		assert.Contains(t, lines[0], `"status":404`)
+		assert.Contains(t, lines[0], `"request_id":"`+reqID+`"`)
+	})
+
+	t.Run("logs error when 5xx error occurs after committed response", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+		require.NoError(t, err)
+
+		e.GET("/committed-boom", func(c *echo.Context) error {
+			if err := c.String(http.StatusOK, "partial"); err != nil {
+				return err
+			}
+
+			return errUnexpectedBoom
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/committed-boom", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		require.Len(t, lines, 1)
+		assert.Contains(t, lines[0], `"level":"error"`)
+		assert.Contains(t, lines[0], `"message":"REQUEST_ERROR"`)
+		assert.Contains(t, lines[0], "unexpected boom")
 	})
 }
 
