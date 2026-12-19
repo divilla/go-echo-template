@@ -45,7 +45,10 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 	ctx, cancel := context.WithTimeout(context.Background(), dbConnectTimeout)
 	defer cancel()
 
-	pool := db.Pool(ctx, log, cfg.PGConn)
+	pool, err := db.Pool(ctx, cfg.PGConn)
+	if err != nil {
+		return err
+	}
 	defer pool.Close()
 
 	e := echo.New()
