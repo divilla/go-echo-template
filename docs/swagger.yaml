@@ -1,0 +1,244 @@
+basePath: /api/v1
+definitions:
+  models.ErrorResponse:
+    properties:
+      message:
+        example: 'validation error: title cannot be empty'
+        type: string
+    type: object
+  models.Todo:
+    properties:
+      completed:
+        example: false
+        type: boolean
+      created_at:
+        example: "2026-01-15T10:30:00Z"
+        format: date-time
+        type: string
+      description:
+        example: 2 liters of oat milk
+        type: string
+      id:
+        example: 1
+        format: int64
+        type: integer
+      title:
+        example: Buy milk
+        type: string
+      updated_at:
+        example: "2026-01-15T10:30:00Z"
+        format: date-time
+        type: string
+    type: object
+  models.TodoCreateRequest:
+    properties:
+      completed:
+        example: false
+        type: boolean
+      description:
+        example: 2 liters of oat milk
+        type: string
+      title:
+        example: Buy milk
+        minLength: 1
+        type: string
+    required:
+    - title
+    type: object
+  models.TodoIDRequest:
+    properties:
+      id:
+        example: 1
+        format: int64
+        minimum: 1
+        type: integer
+    required:
+    - id
+    type: object
+  models.TodoUpdateRequest:
+    properties:
+      completed:
+        example: true
+        type: boolean
+      description:
+        example: Unsweetened
+        type: string
+      id:
+        example: 1
+        format: int64
+        minimum: 1
+        type: integer
+      title:
+        example: Buy oat milk
+        minLength: 1
+        type: string
+    required:
+    - id
+    - title
+    type: object
+info:
+  contact: {}
+  description: RPC-style HTTP API template built with Echo v5.
+  license:
+    name: MIT
+  title: Go Echo Template API
+  version: "1.0"
+paths:
+  /todos/create:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new todo.
+      operationId: createTodo
+      parameters:
+      - description: Todo payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/models.TodoCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created todo
+          schema:
+            $ref: '#/definitions/models.Todo'
+        "400":
+          description: Invalid request payload or validation error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+      summary: Create todo
+      tags:
+      - todos
+  /todos/delete:
+    post:
+      consumes:
+      - application/json
+      description: Deletes a todo by ID.
+      operationId: deleteTodo
+      parameters:
+      - description: Todo ID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/models.TodoIDRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Todo deleted
+        "400":
+          description: Invalid request payload or validation error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "404":
+          description: Todo not found
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+      summary: Delete todo
+      tags:
+      - todos
+  /todos/get:
+    post:
+      consumes:
+      - application/json
+      description: Returns a single todo by ID.
+      operationId: getTodo
+      parameters:
+      - description: Todo ID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/models.TodoIDRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Todo item
+          schema:
+            $ref: '#/definitions/models.Todo'
+        "400":
+          description: Invalid request payload or validation error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "404":
+          description: Todo not found
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+      summary: Get todo
+      tags:
+      - todos
+  /todos/list:
+    post:
+      description: Returns all todos ordered by ID.
+      operationId: listTodos
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of todos
+          schema:
+            items:
+              $ref: '#/definitions/models.Todo'
+            type: array
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+      summary: List todos
+      tags:
+      - todos
+  /todos/update:
+    post:
+      consumes:
+      - application/json
+      description: Updates an existing todo.
+      operationId: updateTodo
+      parameters:
+      - description: Todo update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/models.TodoUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated todo
+          schema:
+            $ref: '#/definitions/models.Todo'
+        "400":
+          description: Invalid request payload or validation error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "404":
+          description: Todo not found
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/models.ErrorResponse'
+      summary: Update todo
+      tags:
+      - todos
+swagger: "2.0"
+tags:
+- description: Todo management endpoints.
+  name: todos
