@@ -12,14 +12,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testFilePerm = 0o600
+const (
+	testFilePerm              = 0o600
+	defaultMaxBodyBytes int64 = 1048576
+	yamlMaxBodyBytes    int64 = 2097152
+	envMaxBodyBytes     int64 = 524288
+	defaultGracefulSec        = 10
+	yamlGracefulSec           = 25
+	envGracefulSec            = 30
+)
 
 //nolint:paralleltest // Subtests mutate process environment variables and working directory.
 func TestNewPrecedence(t *testing.T) {
 	log := zerolog.Nop()
 
 	t.Run("ignores .env.example and uses defaults when .env and config.yaml are missing", func(t *testing.T) {
-		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
+		unsetConfigEnv(t)
 		dir := t.TempDir()
 		writeFile(t, dir, ".env.example", "PG_CONN=postgres://ex@localhost/exdb\nAPP_PORT=8001\nLOG_LEVEL=debug\n")
 		t.Chdir(dir)
@@ -29,12 +37,14 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "8080", cfg.AppPort)
 		require.Equal(t, "localhost", cfg.AppHost)
 		require.Equal(t, "info", cfg.LogLevel)
+		require.Equal(t, defaultMaxBodyBytes, cfg.HTTPMaxBodyBytes)
+		require.Equal(t, defaultGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
 	})
 
 	t.Run("loads config.yaml when present", func(t *testing.T) {
-		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
+		unsetConfigEnv(t)
 		dir := t.TempDir()
-		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
+		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\nhttp_max_body_bytes: 2097152\nhttp_graceful_timeout_seconds: 25\npg_conn: postgres://yaml@localhost/yamldb\n")
 		t.Chdir(dir)
 
 		cfg := config.New(&log, "config.yaml")
@@ -42,10 +52,12 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "8001", cfg.AppPort)
 		require.Equal(t, "0.0.0.0", cfg.AppHost)
 		require.Equal(t, "debug", cfg.LogLevel)
+		require.Equal(t, yamlMaxBodyBytes, cfg.HTTPMaxBodyBytes)
+		require.Equal(t, yamlGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
 	})
 
 	t.Run(".env overrides config.yaml per key", func(t *testing.T) {
-		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
+		unsetConfigEnv(t)
 		dir := t.TempDir()
 		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
 		writeFile(t, dir, ".env", "PG_CONN=postgres://dot@localhost/dotdb\n")
@@ -59,9 +71,11 @@ func TestNewPrecedence(t *testing.T) {
 	})
 
 	t.Run("environment overrides .env and config.yaml", func(t *testing.T) {
-		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
+		unsetConfigEnv(t)
 		t.Setenv("PG_CONN", "postgres://env@localhost/envdb")
 		t.Setenv("LOG_LEVEL", "warn")
+		t.Setenv("HTTP_MAX_BODY_BYTES", "524288")
+		t.Setenv("HTTP_GRACEFUL_TIMEOUT_SECONDS", "30")
 
 		dir := t.TempDir()
 		writeFile(t, dir, "config.yaml", "app_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
@@ -72,6 +86,8 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "postgres://env@localhost/envdb", cfg.PGConn)
 		require.Equal(t, "8002", cfg.AppPort)
 		require.Equal(t, "warn", cfg.LogLevel)
+		require.Equal(t, envMaxBodyBytes, cfg.HTTPMaxBodyBytes)
+		require.Equal(t, envGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
 	})
 }
 
@@ -82,10 +98,12 @@ func TestConfigLogOmitsPGConn(t *testing.T) {
 
 	log := zerolog.New(&buf).Level(zerolog.DebugLevel)
 	cfg := config.Config{
-		PGConn:   "postgres://dbuser@localhost:5432/todos",
-		AppPort:  "8080",
-		AppHost:  "localhost",
-		LogLevel: "debug",
+		PGConn:                     "postgres://dbuser@localhost:5432/todos",
+		AppPort:                    "8080",
+		AppHost:                    "localhost",
+		LogLevel:                   "debug",
+		HTTPMaxBodyBytes:           defaultMaxBodyBytes,
+		HTTPGracefulTimeoutSeconds: defaultGracefulSec,
 	}
 
 	log.Debug().Interface("config", cfg).Msg("loaded config")
@@ -98,12 +116,21 @@ func TestConfigLogOmitsPGConn(t *testing.T) {
 	assert.Contains(t, logged, `"app_port":"8080"`)
 	assert.Contains(t, logged, `"app_host":"localhost"`)
 	assert.Contains(t, logged, `"log_level":"debug"`)
+	assert.Contains(t, logged, `"http_max_body_bytes":1048576`)
+	assert.Contains(t, logged, `"http_graceful_timeout_seconds":10`)
 }
 
-func unsetEnv(t *testing.T, keys ...string) {
+func unsetConfigEnv(t *testing.T) {
 	t.Helper()
 
-	for _, key := range keys {
+	for _, key := range []string{
+		"PG_CONN",
+		"APP_HOST",
+		"APP_PORT",
+		"LOG_LEVEL",
+		"HTTP_MAX_BODY_BYTES",
+		"HTTP_GRACEFUL_TIMEOUT_SECONDS",
+	} {
 		t.Setenv(key, "")
 		require.NoError(t, os.Unsetenv(key))
 	}

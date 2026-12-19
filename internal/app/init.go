@@ -3,7 +3,11 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	_ "github.com/divilla/go-echo-template/docs" // Register generated Swagger docs.
@@ -13,13 +17,25 @@ import (
 	"github.com/divilla/go-echo-template/pkg/db"
 	"github.com/divilla/go-echo-template/pkg/logger"
 	"github.com/go-playground/validator/v10"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 	"github.com/rs/zerolog"
 	echoSwagger "github.com/swaggo/echo-swagger/v2"
 )
 
-const dbConnectTimeout = 10 * time.Second
+const (
+	dbConnectTimeout      = 10 * time.Second
+	httpReadHeaderTimeout = 5 * time.Second
+	httpReadTimeout       = 15 * time.Second
+	httpWriteTimeout      = 30 * time.Second
+	httpIdleTimeout       = 60 * time.Second
+)
+
+var (
+	ErrInvalidMaxBodyBytes   = errors.New("http_max_body_bytes must be greater than 0")
+	ErrInvalidGracefulPeriod = errors.New("http_graceful_timeout_seconds must be greater than or equal to 0")
+)
 
 // Init initializes dependencies, registers routes, and starts the HTTP server.
 //
@@ -42,20 +58,51 @@ func Init() {
 }
 
 func run(log *zerolog.Logger, cfg *config.Config) error {
-	ctx, cancel := context.WithTimeout(context.Background(), dbConnectTimeout)
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	dbCtx, cancel := context.WithTimeout(shutdownCtx, dbConnectTimeout)
 	defer cancel()
 
-	pool, err := db.Pool(ctx, cfg.PGConn)
+	pool, err := db.Pool(dbCtx, cfg.PGConn)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+
+	e, err := newEcho(log, pool, cfg.HTTPMaxBodyBytes)
+	if err != nil {
+		return err
+	}
+
+	sc, err := newStartConfig(log, cfg)
+	if err != nil {
+		return err
+	}
+
+	if err := sc.Start(shutdownCtx, e); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+
+	return nil
+}
+
+func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, maxBodyBytes int64) (*echo.Echo, error) {
+	if maxBodyBytes <= 0 {
+		return nil, ErrInvalidMaxBodyBytes
+	}
+
+	bodyLimit, err := middleware.BodyLimitConfig{LimitBytes: maxBodyBytes}.ToMiddleware()
+	if err != nil {
+		return nil, err
+	}
 
 	e := echo.New()
 	e.HTTPErrorHandler = jsonErrorHandler(log)
 
 	e.Use(middleware.RequestLogger()) // log requests with log/slog
 	e.Use(middleware.Recover())       // recover from panics and return an error
+	e.Use(bodyLimit)
 
 	e.Validator = &CustomValidator{validator: validator.New(validator.WithRequiredStructEnabled())}
 
@@ -68,11 +115,29 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 	todoService := todos.NewService(todoRepo)
 	todos.NewAPI(e, todoService)
 
-	if err := e.Start(":" + cfg.AppPort); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	return e, nil
+}
+
+func newStartConfig(log *zerolog.Logger, cfg *config.Config) (echo.StartConfig, error) {
+	if cfg.HTTPGracefulTimeoutSeconds < 0 {
+		return echo.StartConfig{}, ErrInvalidGracefulPeriod
 	}
 
-	return nil
+	return echo.StartConfig{
+		Address:         net.JoinHostPort(cfg.AppHost, cfg.AppPort),
+		GracefulTimeout: time.Duration(cfg.HTTPGracefulTimeoutSeconds) * time.Second,
+		OnShutdownError: func(err error) {
+			log.Error().Err(err).Msg("failed to shut down server gracefully")
+		},
+		BeforeServeFunc: func(s *http.Server) error {
+			s.ReadHeaderTimeout = httpReadHeaderTimeout
+			s.ReadTimeout = httpReadTimeout
+			s.WriteTimeout = httpWriteTimeout
+			s.IdleTimeout = httpIdleTimeout
+
+			return nil
+		},
+	}, nil
 }
 
 func hello(c *echo.Context) error {

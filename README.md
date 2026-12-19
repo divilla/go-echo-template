@@ -41,6 +41,8 @@ Configuration values are resolved from highest to lowest priority:
 | :--- | :--- | :--- | :--- |
 | `app_host` | `APP_HOST` | `localhost` | Server hostname |
 | `app_port` | `APP_PORT` | `8080` | Server port |
+| `http_graceful_timeout_seconds` | `HTTP_GRACEFUL_TIMEOUT_SECONDS` | `10` | Graceful HTTP shutdown timeout in seconds |
+| `http_max_body_bytes` | `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size in bytes (1 MiB) |
 | `log_level` | `LOG_LEVEL` | `info` | Application log level |
 | `pg_conn` | `PG_CONN` | *(none)* | PostgreSQL connection string (omitted from JSON/config debug logs) |
 

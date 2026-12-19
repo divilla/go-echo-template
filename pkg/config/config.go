@@ -10,10 +10,12 @@ import (
 )
 
 type Config struct {
-	PGConn   string `json:"-" yaml:"pg_conn" env:"PG_CONN" env-description:"PostgreSQL connection string"`
-	AppPort  string `json:"app_port" yaml:"app_port" env:"APP_PORT" env-default:"8080" env-description:"Server port"`
-	AppHost  string `json:"app_host" yaml:"app_host" env:"APP_HOST" env-default:"localhost" env-description:"Server hostname"`
-	LogLevel string `json:"log_level" yaml:"log_level" env:"LOG_LEVEL" env-default:"info" env-description:"Log level"`
+	PGConn                     string `json:"-" yaml:"pg_conn" env:"PG_CONN" env-description:"PostgreSQL connection string"`
+	AppPort                    string `json:"app_port" yaml:"app_port" env:"APP_PORT" env-default:"8080" env-description:"Server port"`
+	AppHost                    string `json:"app_host" yaml:"app_host" env:"APP_HOST" env-default:"localhost" env-description:"Server hostname"`
+	LogLevel                   string `json:"log_level" yaml:"log_level" env:"LOG_LEVEL" env-default:"info" env-description:"Log level"`
+	HTTPMaxBodyBytes           int64  `json:"http_max_body_bytes" yaml:"http_max_body_bytes" env:"HTTP_MAX_BODY_BYTES" env-default:"1048576" env-description:"Maximum HTTP request body size in bytes"`
+	HTTPGracefulTimeoutSeconds int    `json:"http_graceful_timeout_seconds" yaml:"http_graceful_timeout_seconds" env:"HTTP_GRACEFUL_TIMEOUT_SECONDS" env-default:"10" env-description:"Graceful HTTP shutdown timeout in seconds"`
 }
 
 func New(log *zerolog.Logger, filename string) *Config {

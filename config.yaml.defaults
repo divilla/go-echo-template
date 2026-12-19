@@ -7,6 +7,12 @@ app_host: localhost
 # Server port
 app_port: "8080"
 
+# Graceful HTTP shutdown timeout in seconds
+http_graceful_timeout_seconds: 10
+
+# Maximum HTTP request body size in bytes (1048576 = 1 MiB)
+http_max_body_bytes: 1048576
+
 # Log level: trace | debug | info | warn | error | fatal | panic | disabled
 log_level: info
 
