@@ -32,7 +32,8 @@ func TestNewDefaultsAndYAML(t *testing.T) {
 		writeFile(t, dir, ".env.example", "PG_CONN=postgres://ex@localhost/exdb\nAPP_PORT=8001\nLOG_LEVEL=debug\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config.yaml")
+		cfg, err := config.New(&log, "config.yaml")
+		require.NoError(t, err)
 		require.Empty(t, cfg.PGConn)
 		require.Equal(t, "8080", cfg.AppPort)
 		require.Equal(t, "localhost", cfg.AppHost)
@@ -48,7 +49,8 @@ func TestNewDefaultsAndYAML(t *testing.T) {
 		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\nhttp_max_body_bytes: 2097152\nhttp_graceful_timeout_seconds: 25\nswagger_enabled: true\npg_conn: postgres://yaml@localhost/yamldb\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config.yaml")
+		cfg, err := config.New(&log, "config.yaml")
+		require.NoError(t, err)
 		require.Equal(t, "postgres://yaml@localhost/yamldb", cfg.PGConn)
 		require.Equal(t, "8001", cfg.AppPort)
 		require.Equal(t, "0.0.0.0", cfg.AppHost)
@@ -70,7 +72,8 @@ func TestNewPrecedence(t *testing.T) {
 		writeFile(t, dir, ".env", "PG_CONN=postgres://dot@localhost/dotdb\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config.yaml")
+		cfg, err := config.New(&log, "config.yaml")
+		require.NoError(t, err)
 		require.Equal(t, "postgres://dot@localhost/dotdb", cfg.PGConn)
 		require.Equal(t, "8001", cfg.AppPort)
 		require.Equal(t, "0.0.0.0", cfg.AppHost)
@@ -90,13 +93,68 @@ func TestNewPrecedence(t *testing.T) {
 		writeFile(t, dir, ".env", "PG_CONN=postgres://dot@localhost/dotdb\nAPP_PORT=8002\nLOG_LEVEL=error\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config.yaml")
+		cfg, err := config.New(&log, "config.yaml")
+		require.NoError(t, err)
 		require.Equal(t, "postgres://env@localhost/envdb", cfg.PGConn)
 		require.Equal(t, "8002", cfg.AppPort)
 		require.Equal(t, "warn", cfg.LogLevel)
 		require.Equal(t, envMaxBodyBytes, cfg.HTTPMaxBodyBytes)
 		require.Equal(t, envGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
 		require.True(t, cfg.SwaggerEnabled)
+	})
+}
+
+//nolint:paralleltest // Subtests mutate process environment variables and working directory.
+func TestNewErrors(t *testing.T) {
+	log := zerolog.Nop()
+
+	t.Run("fails on malformed .env", func(t *testing.T) {
+		unsetConfigEnv(t)
+		dir := t.TempDir()
+		writeFile(t, dir, ".env", "APP_PORT=\"unterminated\n")
+		t.Chdir(dir)
+
+		cfg, err := config.New(&log, "config.yaml")
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+		assert.ErrorContains(t, err, "load .env")
+	})
+
+	t.Run("fails on malformed config.yaml", func(t *testing.T) {
+		unsetConfigEnv(t)
+		dir := t.TempDir()
+		writeFile(t, dir, "config.yaml", "http_max_body_bytes: [invalid\n")
+		t.Chdir(dir)
+
+		cfg, err := config.New(&log, "config.yaml")
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+		assert.ErrorContains(t, err, "load config config.yaml")
+	})
+
+	t.Run("fails on invalid env var when config.yaml is missing", func(t *testing.T) {
+		unsetConfigEnv(t)
+		t.Setenv("HTTP_MAX_BODY_BYTES", "not-a-number")
+		dir := t.TempDir()
+		t.Chdir(dir)
+
+		cfg, err := config.New(&log, "config.yaml")
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+		assert.ErrorContains(t, err, "read env config")
+	})
+
+	t.Run("fails on invalid env var when config.yaml is valid", func(t *testing.T) {
+		unsetConfigEnv(t)
+		t.Setenv("SWAGGER_ENABLED", "not-a-bool")
+		dir := t.TempDir()
+		writeFile(t, dir, "config.yaml", "app_port: \"8001\"\n")
+		t.Chdir(dir)
+
+		cfg, err := config.New(&log, "config.yaml")
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+		assert.ErrorContains(t, err, "load config config.yaml")
 	})
 }
 

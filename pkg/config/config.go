@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/ilyakaznacheev/cleanenv"
@@ -19,28 +20,38 @@ type Config struct {
 	SwaggerEnabled             bool   `json:"swagger_enabled" yaml:"swagger_enabled" env:"SWAGGER_ENABLED" env-default:"false" env-description:"Enable Swagger UI endpoints"`
 }
 
-func New(log *zerolog.Logger, filename string) *Config {
+func New(log *zerolog.Logger, filename string) (*Config, error) {
 	var cfg Config
 
-	loadEnvFile(log, ".env")
+	if err := loadEnvFile(log, ".env"); err != nil {
+		return nil, err
+	}
 
 	if err := cleanenv.ReadConfig(filename, &cfg); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			log.Warn().Err(err).Msgf("%s missing", filename)
-		} else {
-			log.Warn().Err(err).Msgf("failed to load %s", filename)
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("load config %s: %w", filename, err)
 		}
+
+		log.Warn().Err(err).Msgf("%s missing", filename)
 
 		if envErr := cleanenv.ReadEnv(&cfg); envErr != nil {
-			log.Warn().Err(envErr).Msg("env config error")
+			return nil, fmt.Errorf("read env config: %w", envErr)
 		}
 	}
 
-	return &cfg
+	return &cfg, nil
 }
 
-func loadEnvFile(log *zerolog.Logger, path string) {
+func loadEnvFile(log *zerolog.Logger, path string) error {
 	if err := godotenv.Load(path); err != nil {
-		log.Warn().Err(err).Msgf("%s config missing", path)
+		if errors.Is(err, os.ErrNotExist) {
+			log.Warn().Err(err).Msgf("%s missing", path)
+
+			return nil
+		}
+
+		return fmt.Errorf("load %s: %w", path, err)
 	}
+
+	return nil
 }

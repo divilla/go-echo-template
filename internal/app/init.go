@@ -53,7 +53,12 @@ var (
 // @tag.description Todo management endpoints.
 func Init() {
 	bootstrapLog := logger.New("info")
-	cfg := config.New(bootstrapLog, "config.yaml")
+
+	cfg, err := config.New(bootstrapLog, "config.yaml")
+	if err != nil {
+		bootstrapLog.Fatal().Err(err).Msg("Failed to load config")
+	}
+
 	log := logger.New(cfg.LogLevel)
 	log.Debug().Interface("config", cfg).Msg("loaded config")
 
