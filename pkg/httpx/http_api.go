@@ -1,11 +1,19 @@
 package httpx
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/divilla/go-echo-template/pkg/errs"
 	"github.com/labstack/echo/v5"
+)
+
+const (
+	// StatusClientClosedRequest is the non-standard HTTP status code (499)
+	// used when the client closes the connection before the server responds.
+	StatusClientClosedRequest     = 499
+	StatusClientClosedRequestText = "Client Closed Request"
 )
 
 func BindValidate[T any](c *echo.Context, req *T) error {
@@ -31,6 +39,10 @@ func HTTPError(err error) error {
 
 	if errors.Is(err, errs.ErrNotFound) {
 		return echo.ErrNotFound.Wrap(err)
+	}
+
+	if errors.Is(err, context.Canceled) {
+		return echo.NewHTTPError(StatusClientClosedRequest, StatusClientClosedRequestText).Wrap(err)
 	}
 
 	return echo.ErrInternalServerError.Wrap(err)

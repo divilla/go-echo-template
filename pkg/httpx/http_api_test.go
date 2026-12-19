@@ -1,7 +1,9 @@
 package httpx_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,6 +126,19 @@ func TestHTTPError(t *testing.T) {
 
 		require.ErrorIs(t, err, errs.ErrNotFound)
 		assert.Equal(t, http.StatusNotFound, echo.StatusCode(err))
+	})
+
+	t.Run("maps canceled context to 499", func(t *testing.T) {
+		t.Parallel()
+
+		err := httpx.HTTPError(fmt.Errorf("query failed: %w", context.Canceled))
+
+		require.ErrorIs(t, err, context.Canceled)
+
+		he, ok := errors.AsType[*echo.HTTPError](err)
+		require.True(t, ok)
+		assert.Equal(t, httpx.StatusClientClosedRequest, he.Code)
+		assert.Equal(t, httpx.StatusClientClosedRequestText, he.Message)
 	})
 
 	t.Run("maps unexpected error to 500", func(t *testing.T) {

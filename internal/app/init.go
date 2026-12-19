@@ -16,6 +16,7 @@ import (
 	"github.com/divilla/go-echo-template/internal/todos"
 	"github.com/divilla/go-echo-template/pkg/config"
 	"github.com/divilla/go-echo-template/pkg/db"
+	"github.com/divilla/go-echo-template/pkg/httpx"
 	"github.com/divilla/go-echo-template/pkg/logger"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
@@ -290,14 +291,23 @@ func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 			writeErr = c.JSON(code, resp)
 		}
 
-		if writeErr != nil {
+		if writeErr != nil && !errors.Is(c.Request().Context().Err(), context.Canceled) {
 			log.Error().Err(writeErr).Str("request_id", reqID).Msg("failed to write error response")
 		}
 	}
 }
 
 func isValidHTTPErrorStatus(code int) bool {
-	return code >= http.StatusBadRequest && http.StatusText(code) != ""
+	return code == httpx.StatusClientClosedRequest ||
+		(code >= http.StatusBadRequest && http.StatusText(code) != "")
+}
+
+func statusMessage(code int) string {
+	if code == httpx.StatusClientClosedRequest {
+		return httpx.StatusClientClosedRequestText
+	}
+
+	return http.StatusText(code)
 }
 
 func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
@@ -313,13 +323,16 @@ func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
 
 	if status := echo.StatusCode(err); isValidHTTPErrorStatus(status) {
 		code = status
-		message = http.StatusText(code)
+		message = statusMessage(code)
+	} else if errors.Is(err, context.Canceled) {
+		code = httpx.StatusClientClosedRequest
+		message = statusMessage(code)
 	}
 
 	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
 		if isValidHTTPErrorStatus(he.Code) {
 			code = he.Code
-			message = http.StatusText(code)
+			message = statusMessage(code)
 		}
 
 		if code < http.StatusInternalServerError && he.Message != "" {

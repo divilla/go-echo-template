@@ -55,7 +55,7 @@ config.yaml.defaults      # Reference listing all YAML config options and defaul
 - **`api.go` — HTTP Transport**
   - Register routes in `NewAPI` with one thin handler per endpoint using Echo v5's `*echo.Context` pointer signature.
   - **Routing:** RPC-style `POST` endpoints under `/api/v1/<module>`: `/list`, `/get`, `/create`, `/update`, `/delete`, and `/<action>` for custom operations.
-  - **Request flow:** Bind & structurally validate via `pkg/httpx.BindValidate` (backed by `CustomValidator` + struct `validate` tags) → call service → map errors via `pkg/httpx.HTTPError` (`ErrValidation`→`400`, `ErrNotFound`→`404`, unexpected→`500`) → let `jsonErrorHandler` log and return `models.ErrorResponse`.
+  - **Request flow:** Bind & structurally validate via `pkg/httpx.BindValidate` (backed by `CustomValidator` + struct `validate` tags) → call service → map errors via `pkg/httpx.HTTPError` (`ErrValidation`→`400`, `ErrNotFound`→`404`, `context.Canceled`→`499`, unexpected→`500`) → let `jsonErrorHandler` log and return `models.ErrorResponse`.
   - **Swagger:** Every handler requires complete swaggo comments (`@Summary`, `@Description`, `@ID`, `@Tags`, `@Produce`, `@Success`, `@Failure`, `@Router`, plus `@Accept`/`@Param` for request bodies) with explicit response descriptions referencing `models.*` and `models.ErrorResponse`.
 - **`service*.go` — Business Logic (1..n services)**
   - Use `service.go` for one service; add `service_<name>.go` for multiple. Owns domain rules, orchestration, normalization (e.g., `strings.TrimSpace`), and semantic validation (e.g., `errs.NewValidation(...)`).

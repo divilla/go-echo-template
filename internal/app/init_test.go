@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -588,4 +589,58 @@ func TestSecurityHeaders(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "nosniff", rec.Header().Get(echo.HeaderXContentTypeOptions))
 	assert.Equal(t, "SAMEORIGIN", rec.Header().Get(echo.HeaderXFrameOptions))
+}
+
+func TestClientCanceledErrorHandling(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		err  error
+	}{
+		{
+			name: "httpx wrapped context.Canceled",
+			err:  httpx.HTTPError(fmt.Errorf("db query: %w", context.Canceled)),
+		},
+		{
+			name: "raw wrapped context.Canceled",
+			err:  fmt.Errorf("query canceled: %w", context.Canceled),
+		},
+		{
+			name: "499 HTTPError without message",
+			err:  &echo.HTTPError{Code: httpx.StatusClientClosedRequest},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+			e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+			require.NoError(t, err)
+
+			e.GET("/canceled", func(_ *echo.Context) error {
+				return tc.err
+			})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/canceled", http.NoBody)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			reqID := rec.Header().Get(echo.HeaderXRequestID)
+			require.NotEmpty(t, reqID)
+			assert.Equal(t, httpx.StatusClientClosedRequest, rec.Code)
+			assert.JSONEq(t, `{"message":"Client Closed Request"}`, rec.Body.String())
+
+			lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+			require.Len(t, lines, 1)
+			assert.Contains(t, lines[0], `"level":"info"`)
+			assert.Contains(t, lines[0], `"message":"REQUEST"`)
+			assert.Contains(t, lines[0], `"status":499`)
+			assert.Contains(t, lines[0], `"request_id":"`+reqID+`"`)
+		})
+	}
 }
