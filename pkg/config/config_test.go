@@ -1,12 +1,14 @@
 package config_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/divilla/go-echo-template/pkg/config"
 	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,6 +55,29 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "postgres://env@localhost/envdb", cfg.PGConn)
 		require.Equal(t, "8002", cfg.AppPort)
 	})
+}
+
+func TestConfigLogOmitsPGConn(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+
+	log := zerolog.New(&buf).Level(zerolog.DebugLevel)
+	cfg := config.Config{
+		PGConn:  "postgres://dbuser@localhost:5432/todos",
+		AppPort: "8080",
+		AppHost: "localhost",
+	}
+
+	log.Debug().Interface("config", cfg).Msg("loaded config")
+
+	logged := buf.String()
+	assert.NotContains(t, logged, "dbuser")
+	assert.NotContains(t, logged, "5432")
+	assert.NotContains(t, logged, "PGConn")
+	assert.NotContains(t, logged, "pg_conn")
+	assert.Contains(t, logged, `"app_port":"8080"`)
+	assert.Contains(t, logged, `"app_host":"localhost"`)
 }
 
 func unsetEnv(t *testing.T, keys ...string) {

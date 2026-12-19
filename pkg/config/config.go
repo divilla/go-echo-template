@@ -7,9 +7,9 @@ import (
 )
 
 type Config struct {
-	PGConn  string `yaml:"pg_conn" env:"PG_CONN" env-description:"PostgreSQL connection string"`
-	AppPort string `yaml:"app_port" env:"APP_PORT" env-default:"8080" env-description:"Server port"`
-	AppHost string `yaml:"app_host" env:"APP_HOST" env-default:"localhost" env-description:"Server hostname"`
+	PGConn  string `json:"-" yaml:"pg_conn" env:"PG_CONN" env-description:"PostgreSQL connection string"`
+	AppPort string `json:"app_port" yaml:"app_port" env:"APP_PORT" env-default:"8080" env-description:"Server port"`
+	AppHost string `json:"app_host" yaml:"app_host" env:"APP_HOST" env-default:"localhost" env-description:"Server hostname"`
 }
 
 func New(log *zerolog.Logger, filename string) *Config {
