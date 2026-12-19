@@ -31,6 +31,5 @@ go.work.sum
 /config.yaml
 
 # Editor/IDE
-# .idea/
-# .vscode/
-/.idea/runConfigurations/run.xml
+.idea/
+.vscode/

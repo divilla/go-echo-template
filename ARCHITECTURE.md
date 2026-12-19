@@ -124,5 +124,5 @@ Runs in sequence: `format` (`go fix`, `gofumpt`, `gci`) → `linter-golangci` (`
 
 - `make fix-diff` — preview `go fix` suggestions without modifying files.
 - `make run` — tidy deps, regenerate Swagger docs, and run `./cmd/server`.
-- `make migrate-create <name>` / `make migrate-up` / `make migrate-down` — create and apply SQL migrations in `db/migrations/` (run via `Makefile` only, never from Go app code).
+- `make db-create` / `make db-migrate-create <name>` / `make db-migrate-up` / `make db-migrate-down` / `make db-seed` — create DB, manage SQL migrations in `db/migrations/` (run via `Makefile` only, never from Go app code), and seed demo data.
 - `make help` — list all targets.

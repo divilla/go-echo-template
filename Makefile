@@ -88,46 +88,64 @@ integration-test: ### run integration-test
 	go clean -testcache && go test -v ./integration-test/...
 .PHONY: integration-test
 
-ifneq ($(filter db-init migrate-up migrate-down,$(MAKECMDGOALS)),)
+ifneq ($(filter db-create db-seed db-migrate-up db-migrate-down,$(MAKECMDGOALS)),)
 _PG_CONN := $(PG_CONN)
 ifeq ($(_PG_CONN),)
 -include .env
 _PG_CONN := $(PG_CONN)
 endif
-ifeq ($(_PG_CONN),)
--include .env.example
-_PG_CONN := $(PG_CONN)
-endif
 PG_CONN := $(_PG_CONN)
 endif
 
-migrate-create:  ### create new migration
-	migrate create -ext sql -dir db/migrations '$(word 2,$(MAKECMDGOALS))'
-.PHONY: migrate-create
+ifeq ($(firstword $(MAKECMDGOALS)),db-migrate-create)
+MIGRATION_NAME := $(word 2,$(MAKECMDGOALS))
+ifneq ($(MIGRATION_NAME),)
+$(eval $(MIGRATION_NAME):;@:)
+endif
+endif
 
-db-init: ### initialize database
+define PARSE_PG_CONN
+conn='$(PG_CONN)'; \
+test -n "$$conn" || { echo "PG_CONN is not set (copy .env.example to .env or pass PG_CONN=...)" >&2; exit 1; }; \
+rest=$${conn#*://}; \
+authority=$${rest%%/*}; \
+case "$$authority" in *@*) ;; *) echo "PG_CONN must include a user" >&2; exit 1 ;; esac; \
+userinfo=$${authority%@*}; \
+user=$${userinfo%%:*}; \
+test -n "$$user" || { echo "PG_CONN must include a user" >&2; exit 1; }; \
+case "$$rest" in */*) ;; *) echo "PG_CONN must include a database name" >&2; exit 1 ;; esac; \
+path=$${rest#*/}; \
+db=$${path%%\?*}; \
+test -n "$$db" || { echo "PG_CONN must include a database name" >&2; exit 1; }
+endef
+
+db-create: ### create database
+	@$(PARSE_PG_CONN); \
+	$(BASE_STACK) exec -T db psql -U "$$user" -v ON_ERROR_STOP=1 -v dbname="$$db" -d postgres < db/sql/create.sql
+.PHONY: db-create
+
+db-seed: ### seed demo data
+	@$(PARSE_PG_CONN); \
+	$(BASE_STACK) exec -T db psql -U "$$user" -v ON_ERROR_STOP=1 -d "$$db" < db/sql/seed.sql
+.PHONY: db-seed
+
+db-migrate-create: ### create new migration
+	@test -n '$(MIGRATION_NAME)' || { echo "Usage: make db-migrate-create <name>" >&2; exit 1; }
 	@command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
-	@conn='$(PG_CONN)'; \
-	rest=$${conn#*://}; \
-	authority=$${rest%%/*}; \
-	case "$$authority" in *@*) ;; *) echo "PG_CONN must include a user" >&2; exit 1 ;; esac; \
-	userinfo=$${authority%@*}; \
-	user=$${userinfo%%:*}; \
-	test -n "$$user" || { echo "PG_CONN must include a user" >&2; exit 1; }; \
-	case "$$rest" in */*) ;; *) echo "PG_CONN must include a database name" >&2; exit 1 ;; esac; \
-	path=$${rest#*/}; \
-	db=$${path%%\?*}; \
-	test -n "$$db" || { echo "PG_CONN must include a database name" >&2; exit 1; }; \
-	$(BASE_STACK) exec -T db psql -U "$$user" -v ON_ERROR_STOP=1 -d "$$db" < db/sql/init.sql
-.PHONY: db-init
+	migrate create -ext sql -dir db/migrations '$(MIGRATION_NAME)'
+.PHONY: db-migrate-create
 
-migrate-up: ### migration up
+db-migrate-up: ### run migrations up
+	@test -n '$(PG_CONN)' || { echo "PG_CONN is not set (copy .env.example to .env or pass PG_CONN=...)" >&2; exit 1; }
+	@command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 	migrate -path db/migrations -database '$(PG_CONN)' up
-.PHONY: migrate-up
+.PHONY: db-migrate-up
 
-migrate-down: ### migration down (1 step)
+db-migrate-down: ### run migrations down (1 step)
+	@test -n '$(PG_CONN)' || { echo "PG_CONN is not set (copy .env.example to .env or pass PG_CONN=...)" >&2; exit 1; }
+	@command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 	migrate -path db/migrations -database '$(PG_CONN)' down 1
-.PHONY: migrate-down
+.PHONY: db-migrate-down
 
 bin-deps: ### install tools
 	go install tool

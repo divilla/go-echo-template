@@ -58,3 +58,24 @@ Configuration values are resolved from highest to lowest priority:
 - `disabled`
 
 When set to `debug` (or `trace`), the server logs the loaded configuration after applying `LOG_LEVEL` (with `pg_conn` excluded via `json:"-"`).
+
+## Database
+
+Database commands read `PG_CONN` from your environment or `.env` (`.env.example` is not loaded automatically):
+
+| Command | Description |
+| :--- | :--- |
+| `make db-create` | *(Optional)* Creates the database from `PG_CONN` via `db/sql/create.sql` (skipped if it already exists; Docker Compose also creates `todos` automatically on first boot). |
+| `make db-migrate-create <name>` | Creates a new `<timestamp>_<name>.{up,down}.sql` migration pair in `db/migrations/`. |
+| `make db-migrate-up` | Applies all pending SQL migrations in `db/migrations/`. |
+| `make db-migrate-down` | Rolls back the latest migration (1 step). |
+| `make db-seed` | *(Optional)* Seeds demo data via `db/sql/seed.sql` (idempotent; run `make db-migrate-up` first). |
+
+Typical local setup:
+
+```bash
+make compose-up        # start PostgreSQL
+make db-create         # optional if DB already exists
+make db-migrate-up     # apply schema migrations
+make db-seed           # optional demo data
+```
