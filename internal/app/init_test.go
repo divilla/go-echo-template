@@ -206,12 +206,12 @@ func TestCustomValidator(t *testing.T) {
 		}, ve.Fields)
 	})
 
-	t.Run("returns bad request for non-struct input", func(t *testing.T) {
+	t.Run("returns internal server error for non-struct input", func(t *testing.T) {
 		t.Parallel()
 
 		err := v.Validate("not-a-struct")
 		require.Error(t, err)
-		assert.Equal(t, http.StatusBadRequest, echo.StatusCode(err))
+		assert.Equal(t, http.StatusInternalServerError, echo.StatusCode(err))
 	})
 }
 

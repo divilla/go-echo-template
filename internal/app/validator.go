@@ -75,8 +75,7 @@ func (cv *CustomValidator) Validate(i any) error {
 		return nil
 	}
 
-	var validationErrs validator.ValidationErrors
-	if errors.As(err, &validationErrs) {
+	if validationErrs, ok := errors.AsType[validator.ValidationErrors](err); ok {
 		fields := make(map[string]string, len(validationErrs))
 		for _, fe := range validationErrs {
 			fields[fieldPath(fe)] = fe.Translate(cv.trans)
@@ -88,7 +87,7 @@ func (cv *CustomValidator) Validate(i any) error {
 		}
 	}
 
-	return echo.ErrBadRequest.Wrap(err)
+	return echo.ErrInternalServerError.Wrap(err)
 }
 
 func fieldPath(fe validator.FieldError) string {
