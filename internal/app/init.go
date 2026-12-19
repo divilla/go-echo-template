@@ -16,7 +16,6 @@ import (
 	"github.com/divilla/go-echo-template/pkg/config"
 	"github.com/divilla/go-echo-template/pkg/db"
 	"github.com/divilla/go-echo-template/pkg/logger"
-	"github.com/go-playground/validator/v10"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
@@ -97,6 +96,11 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, maxBodyBytes int64) (*echo
 		return nil, err
 	}
 
+	v, err := newValidator()
+	if err != nil {
+		return nil, err
+	}
+
 	e := echo.New()
 	e.HTTPErrorHandler = jsonErrorHandler(log)
 
@@ -104,7 +108,7 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, maxBodyBytes int64) (*echo
 	e.Use(middleware.Recover())       // recover from panics and return an error
 	e.Use(bodyLimit)
 
-	e.Validator = &CustomValidator{validator: validator.New(validator.WithRequiredStructEnabled())}
+	e.Validator = v
 
 	e.GET("/", hello)
 	e.GET("/swagger", redirectSwagger)
@@ -150,27 +154,50 @@ func redirectSwagger(c *echo.Context) error {
 
 func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 	return func(c *echo.Context, err error) {
-		code := http.StatusInternalServerError
-		message := http.StatusText(code)
-
-		if status := echo.StatusCode(err); status != 0 {
-			code = status
-			message = http.StatusText(code)
+		if r, unwrapErr := echo.UnwrapResponse(c.Response()); unwrapErr == nil && r != nil && r.Committed {
+			return
 		}
 
-		if he, ok := errors.AsType[*echo.HTTPError](err); ok {
-			code = he.Code
-			if he.Message != "" {
-				message = he.Message
-			}
-		}
-
+		code, resp := resolveHTTPError(err)
 		if code >= http.StatusInternalServerError {
 			log.Error().Err(err).Msg("request failed")
 		}
 
-		if writeErr := c.JSON(code, models.ErrorResponse{Message: message}); writeErr != nil {
+		var writeErr error
+		if c.Request().Method == http.MethodHead {
+			writeErr = c.NoContent(code)
+		} else {
+			writeErr = c.JSON(code, resp)
+		}
+
+		if writeErr != nil {
 			log.Error().Err(writeErr).Msg("failed to write error response")
 		}
 	}
+}
+
+func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
+	if ve, ok := errors.AsType[*ValidationError](err); ok {
+		return ve.StatusCode(), models.ErrorResponse{
+			Message: ve.Error(),
+			Errors:  ve.Fields,
+		}
+	}
+
+	code = http.StatusInternalServerError
+	message := http.StatusText(code)
+
+	if status := echo.StatusCode(err); status != 0 {
+		code = status
+		message = http.StatusText(code)
+	}
+
+	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
+		code = he.Code
+		if he.Message != "" {
+			message = he.Message
+		}
+	}
+
+	return code, models.ErrorResponse{Message: message}
 }

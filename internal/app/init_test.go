@@ -1,13 +1,17 @@
 package app
 
 import (
+	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/divilla/go-echo-template/internal/models"
 	"github.com/divilla/go-echo-template/pkg/config"
+	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,6 +21,8 @@ const (
 	testBodyLimitBytes int64 = 16
 	testGracefulSec    int   = 15
 )
+
+var errUnexpectedBoom = errors.New("unexpected boom")
 
 func TestNewStartConfig(t *testing.T) {
 	t.Parallel()
@@ -90,5 +96,147 @@ func TestNewEchoBodyLimit(t *testing.T) {
 		e.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.JSONEq(t, `{"message":"Request Entity Too Large"}`, rec.Body.String())
 	})
+}
+
+func TestJSONErrorHandler(t *testing.T) {
+	t.Parallel()
+
+	t.Run("skips writing when response is already committed", func(t *testing.T) {
+		t.Parallel()
+
+		log := zerolog.Nop()
+		e := echo.New()
+		e.HTTPErrorHandler = jsonErrorHandler(&log)
+		e.GET("/committed", func(c *echo.Context) error {
+			if err := c.String(http.StatusOK, "already sent"); err != nil {
+				return err
+			}
+
+			return errUnexpectedBoom
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/committed", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "already sent", rec.Body.String())
+	})
+
+	t.Run("sends no body for HEAD requests", func(t *testing.T) {
+		t.Parallel()
+
+		log := zerolog.Nop()
+		e := echo.New()
+		e.HTTPErrorHandler = jsonErrorHandler(&log)
+		e.HEAD("/missing", func(_ *echo.Context) error {
+			return echo.ErrNotFound
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodHead, "/missing", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Empty(t, rec.Body.String())
+	})
+
+	t.Run("masks 500 error details and logs error", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf)
+		e := echo.New()
+		e.HTTPErrorHandler = jsonErrorHandler(&log)
+		e.GET("/boom", func(_ *echo.Context) error {
+			return errUnexpectedBoom
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/boom", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.JSONEq(t, `{"message":"Internal Server Error"}`, rec.Body.String())
+		assert.Contains(t, buf.String(), "unexpected boom")
+	})
+}
+
+func TestCustomValidator(t *testing.T) {
+	t.Parallel()
+
+	v, err := newValidator()
+	require.NoError(t, err)
+
+	t.Run("accepts valid struct", func(t *testing.T) {
+		t.Parallel()
+
+		err := v.Validate(&models.TodoCreateRequest{Title: "Buy milk"})
+		require.NoError(t, err)
+	})
+
+	t.Run("translates flat validation errors with json field names", func(t *testing.T) {
+		t.Parallel()
+
+		err := v.Validate(&models.TodoUpdateRequest{ID: -1})
+		require.Error(t, err)
+
+		ve, ok := errors.AsType[*ValidationError](err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusBadRequest, ve.StatusCode())
+		assert.Equal(t, "validation errors", ve.Error())
+		assert.Equal(t, map[string]string{
+			"id":    "id must be 1 or greater",
+			"title": "title is a required field",
+		}, ve.Fields)
+	})
+
+	t.Run("returns bad request for non-struct input", func(t *testing.T) {
+		t.Parallel()
+
+		err := v.Validate("not-a-struct")
+		require.Error(t, err)
+		assert.Equal(t, http.StatusBadRequest, echo.StatusCode(err))
+	})
+}
+
+func TestCustomValidatorNestedJSONResponse(t *testing.T) {
+	t.Parallel()
+
+	type address struct {
+		Street string `json:"street" validate:"required"`
+		City   string `json:"city" validate:"required"`
+	}
+
+	type payload struct {
+		Address address `json:"address" validate:"required"`
+	}
+
+	v, err := newValidator()
+	require.NoError(t, err)
+
+	log := zerolog.Nop()
+	e := echo.New()
+	e.HTTPErrorHandler = jsonErrorHandler(&log)
+	e.Validator = v
+	e.POST("/nested", func(c *echo.Context) error {
+		return c.Validate(&payload{
+			Address: address{Street: "Main St"},
+		})
+	})
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/nested", http.NoBody)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.JSONEq(t, `{
+		"message": "validation errors",
+		"errors": {
+			"address.city": "city is a required field"
+		}
+	}`, rec.Body.String())
 }

@@ -2,6 +2,10 @@ basePath: /api/v1
 definitions:
   models.ErrorResponse:
     properties:
+      errors:
+        additionalProperties:
+          type: string
+        type: object
       message:
         example: 'validation error: title cannot be empty'
         type: string
