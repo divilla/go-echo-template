@@ -177,6 +177,56 @@ func TestJSONErrorHandler(t *testing.T) {
 	})
 }
 
+func TestResolveHTTPErrorEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		err      error
+		wantCode int
+		wantBody string
+	}{
+		{
+			name:     "5xx custom message is masked",
+			err:      echo.NewHTTPError(http.StatusInternalServerError, "secret db detail"),
+			wantCode: http.StatusInternalServerError,
+			wantBody: `{"message":"Internal Server Error"}`,
+		},
+		{
+			name:     "zero status code falls back to 500",
+			err:      &echo.HTTPError{Code: 0, Message: "zero code detail"},
+			wantCode: http.StatusInternalServerError,
+			wantBody: `{"message":"Internal Server Error"}`,
+		},
+		{
+			name:     "4xx custom message is preserved",
+			err:      echo.NewHTTPError(http.StatusBadRequest, "custom bad request"),
+			wantCode: http.StatusBadRequest,
+			wantBody: `{"message":"custom bad request"}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			log := zerolog.Nop()
+			e := echo.New()
+			e.HTTPErrorHandler = jsonErrorHandler(&log)
+			e.GET("/err", func(_ *echo.Context) error {
+				return tc.err
+			})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/err", http.NoBody)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantCode, rec.Code)
+			assert.JSONEq(t, tc.wantBody, rec.Body.String())
+		})
+	}
+}
+
 func TestCustomValidator(t *testing.T) {
 	t.Parallel()
 

@@ -32,6 +32,8 @@ const (
 	httpRequestTimeout    = 25 * time.Second
 	httpWriteTimeout      = 30 * time.Second
 	httpIdleTimeout       = 60 * time.Second
+	minHTTPStatusCode     = http.StatusContinue
+	maxHTTPStatusCode     = 599
 )
 
 type dbPinger interface {
@@ -294,6 +296,10 @@ func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 	}
 }
 
+func isValidHTTPStatus(code int) bool {
+	return code >= minHTTPStatusCode && code <= maxHTTPStatusCode
+}
+
 func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
 	if ve, ok := errors.AsType[*ValidationError](err); ok {
 		return ve.StatusCode(), models.ErrorResponse{
@@ -305,14 +311,18 @@ func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
 	code = http.StatusInternalServerError
 	message := http.StatusText(code)
 
-	if status := echo.StatusCode(err); status != 0 {
+	if status := echo.StatusCode(err); isValidHTTPStatus(status) {
 		code = status
 		message = http.StatusText(code)
 	}
 
 	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
-		code = he.Code
-		if he.Message != "" {
+		if isValidHTTPStatus(he.Code) {
+			code = he.Code
+			message = http.StatusText(code)
+		}
+
+		if code < http.StatusInternalServerError && he.Message != "" {
 			message = he.Message
 		}
 	}
