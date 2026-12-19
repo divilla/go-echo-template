@@ -199,6 +199,18 @@ func TestResolveHTTPErrorEdgeCases(t *testing.T) {
 			wantBody: `{"message":"Internal Server Error"}`,
 		},
 		{
+			name:     "unregistered 599 status code falls back to 500",
+			err:      &echo.HTTPError{Code: 599, Message: "custom 599"},
+			wantCode: http.StatusInternalServerError,
+			wantBody: `{"message":"Internal Server Error"}`,
+		},
+		{
+			name:     "non-error 200 status code falls back to 500",
+			err:      echo.NewHTTPError(http.StatusOK, "not an error"),
+			wantCode: http.StatusInternalServerError,
+			wantBody: `{"message":"Internal Server Error"}`,
+		},
+		{
 			name:     "4xx custom message is preserved",
 			err:      echo.NewHTTPError(http.StatusBadRequest, "custom bad request"),
 			wantCode: http.StatusBadRequest,
