@@ -14,14 +14,13 @@ x-backend-app-environment: &x-backend-app-environment
 
 services:
   db:
-    container_name: db
     image: docker.io/library/postgres:18.7-alpine
     environment:
       <<: *x-db-environment
     volumes:
       - db_data:/var/lib/postgresql
     ports:
-      - "${PG_PORT:-5432}:5432"
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d todos"]
       interval: 5s
@@ -32,31 +31,29 @@ services:
         aliases:
           - db.lvh.me
 
-#  app:
-#    container_name: app
-#    platform: linux/amd64
-#    build:
-#      context: .
-#      dockerfile: Dockerfile
-#    environment:
-#      <<: *x-backend-app-environment
-#    ports:
-#      - "${APP_PORT:-8080}:8080"
-#    depends_on:
-#      db:
-#        condition: service_healthy
-#    deploy:
-#      resources:
-#        limits:
-#          cpus: "1.00"
-#          memory: "2Gb"
-#        reservations:
-#          cpus: "0.60"
-#          memory: "1Gb"
-#    networks:
-#      app_network:
-#        aliases:
-#          - app.lvh.me
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      <<: *x-backend-app-environment
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: "2G"
+        reservations:
+          cpus: "0.60"
+          memory: "1G"
+    networks:
+      app_network:
+        aliases:
+          - app.lvh.me
 
 networks:
   app_network:
