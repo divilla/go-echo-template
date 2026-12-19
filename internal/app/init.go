@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -33,6 +34,7 @@ const (
 	httpRequestTimeout    = 25 * time.Second
 	httpWriteTimeout      = 30 * time.Second
 	httpIdleTimeout       = 60 * time.Second
+	maxRequestIDLength    = 128
 )
 
 type dbPinger interface {
@@ -100,25 +102,6 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 }
 
 func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo.Echo, error) {
-	if cfg.HTTPMaxBodyBytes <= 0 {
-		return nil, ErrInvalidMaxBodyBytes
-	}
-
-	bodyLimit, err := middleware.BodyLimitConfig{LimitBytes: cfg.HTTPMaxBodyBytes}.ToMiddleware()
-	if err != nil {
-		return nil, err
-	}
-
-	requestLogger, err := newRequestLogger()
-	if err != nil {
-		return nil, err
-	}
-
-	requestTimeout, err := newRequestTimeout(httpRequestTimeout)
-	if err != nil {
-		return nil, err
-	}
-
 	v, err := newValidator()
 	if err != nil {
 		return nil, err
@@ -127,15 +110,11 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 	e := echo.New()
 	e.Logger = slog.New(zerolog.NewSlogHandler(*log))
 	e.HTTPErrorHandler = jsonErrorHandler(log)
-
-	e.Use(middleware.RequestID())
-	e.Use(requestLogger)
-	e.Use(middleware.Recover())
-	e.Use(middleware.Secure())
-	e.Use(bodyLimit)
-	e.Use(requestTimeout)
-
 	e.Validator = v
+
+	if err := registerMiddleware(e, cfg.HTTPMaxBodyBytes); err != nil {
+		return nil, err
+	}
 
 	var pinger dbPinger
 	if pool != nil {
@@ -157,6 +136,41 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 	todos.NewAPI(e, todoService)
 
 	return e, nil
+}
+
+func registerMiddleware(e *echo.Echo, maxBodyBytes int64) error {
+	if maxBodyBytes <= 0 {
+		return ErrInvalidMaxBodyBytes
+	}
+
+	bodyLimit, err := middleware.BodyLimitConfig{LimitBytes: maxBodyBytes}.ToMiddleware()
+	if err != nil {
+		return err
+	}
+
+	requestLogger, err := newRequestLogger()
+	if err != nil {
+		return err
+	}
+
+	secure, err := newSecureMiddleware()
+	if err != nil {
+		return err
+	}
+
+	requestTimeout, err := newRequestTimeout(httpRequestTimeout)
+	if err != nil {
+		return err
+	}
+
+	e.Use(newRequestID())
+	e.Use(requestLogger)
+	e.Use(middleware.Recover())
+	e.Use(secure)
+	e.Use(bodyLimit)
+	e.Use(requestTimeout)
+
+	return nil
 }
 
 func newStartConfig(log *zerolog.Logger, cfg *config.Config) (echo.StartConfig, error) {
@@ -215,13 +229,65 @@ func newRequestTimeout(timeout time.Duration) (echo.MiddlewareFunc, error) {
 	return middleware.ContextTimeoutConfig{Timeout: timeout}.ToMiddleware()
 }
 
+func newSecureMiddleware() (echo.MiddlewareFunc, error) {
+	return middleware.SecureConfig{
+		XSSProtection:      "0",
+		ContentTypeNosniff: "nosniff",
+		XFrameOptions:      "DENY",
+		ReferrerPolicy:     "no-referrer",
+	}.ToMiddleware()
+}
+
+func newRequestID() echo.MiddlewareFunc {
+	base := middleware.RequestID()
+
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		wrapped := base(next)
+
+		return func(c *echo.Context) error {
+			reqHeader := c.Request().Header
+			if rid := reqHeader.Get(echo.HeaderXRequestID); rid != "" && !isValidRequestID(rid) {
+				reqHeader.Del(echo.HeaderXRequestID)
+			}
+
+			return wrapped(c)
+		}
+	}
+}
+
+func isValidRequestID(id string) bool {
+	if id == "" || len(id) > maxRequestIDLength {
+		return false
+	}
+
+	return strings.IndexFunc(id, func(r rune) bool {
+		return !isRequestIDRune(r)
+	}) == -1
+}
+
+func isRequestIDRune(r rune) bool {
+	if r >= 'a' && r <= 'z' {
+		return true
+	}
+
+	if r >= 'A' && r <= 'Z' {
+		return true
+	}
+
+	if r >= '0' && r <= '9' {
+		return true
+	}
+
+	return strings.ContainsRune("-_.", r)
+}
+
 func newRequestLogger() (echo.MiddlewareFunc, error) {
 	return middleware.RequestLoggerConfig{
 		LogLatency:       true,
 		LogRemoteIP:      true,
 		LogHost:          true,
 		LogMethod:        true,
-		LogURI:           true,
+		LogURIPath:       true,
 		LogRequestID:     true,
 		LogUserAgent:     true,
 		LogStatus:        true,
@@ -239,7 +305,7 @@ func newRequestLogger() (echo.MiddlewareFunc, error) {
 
 			attrs := []slog.Attr{
 				slog.String("method", v.Method),
-				slog.String("uri", v.URI),
+				slog.String("path", v.URIPath),
 				slog.Int("status", v.Status),
 				slog.Duration("latency", v.Latency),
 				slog.String("host", v.Host),

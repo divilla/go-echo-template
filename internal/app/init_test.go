@@ -587,8 +587,92 @@ func TestSecurityHeaders(t *testing.T) {
 	e.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "0", rec.Header().Get(echo.HeaderXXSSProtection))
 	assert.Equal(t, "nosniff", rec.Header().Get(echo.HeaderXContentTypeOptions))
-	assert.Equal(t, "SAMEORIGIN", rec.Header().Get(echo.HeaderXFrameOptions))
+	assert.Equal(t, "DENY", rec.Header().Get(echo.HeaderXFrameOptions))
+	assert.Equal(t, "no-referrer", rec.Header().Get(echo.HeaderReferrerPolicy))
+}
+
+func TestRequestIDSanitization(t *testing.T) {
+	t.Parallel()
+
+	t.Run("preserves valid client request id", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+		require.NoError(t, err)
+
+		const validID = "req-550e8400_e29b.41d4.A716"
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", http.NoBody)
+		req.Header.Set(echo.HeaderXRequestID, validID)
+
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, validID, rec.Header().Get(echo.HeaderXRequestID))
+		assert.Contains(t, buf.String(), `"request_id":"`+validID+`"`)
+	})
+
+	invalidCases := []struct {
+		name string
+		id   string
+	}{
+		{name: "exceeds max length", id: strings.Repeat("a", maxRequestIDLength+1)},
+		{name: "contains whitespace", id: "bad request id"},
+		{name: "contains quotes and angle brackets", id: `bad"<script>`},
+		{name: "contains non-ascii", id: "req-héllo"},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run("replaces invalid request id: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+			e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+			require.NoError(t, err)
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", http.NoBody)
+			req.Header.Set(echo.HeaderXRequestID, tc.id)
+
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			gotID := rec.Header().Get(echo.HeaderXRequestID)
+			require.NotEmpty(t, gotID)
+			assert.NotEqual(t, tc.id, gotID)
+			assert.True(t, isValidRequestID(gotID))
+			assert.Contains(t, buf.String(), `"request_id":"`+gotID+`"`)
+			assert.NotContains(t, buf.String(), tc.id)
+		})
+	}
+}
+
+func TestRequestLoggerOmitsQueryString(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+
+	log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+	e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz?token=super-secret&api_key=12345", http.NoBody)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	logged := buf.String()
+	assert.Contains(t, logged, `"path":"/healthz"`)
+	assert.NotContains(t, logged, "super-secret")
+	assert.NotContains(t, logged, "api_key")
+	assert.NotContains(t, logged, "token=")
 }
 
 func TestClientCanceledErrorHandling(t *testing.T) {
