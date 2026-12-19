@@ -7,6 +7,7 @@ x-backend-app-environment: &x-backend-app-environment
   GOMAXPROCS: "1"
   APP_HOST: "0.0.0.0"
   APP_PORT: "8080"
+  LOG_LEVEL: "info"
   PG_CONN: "postgres://postgres:postgres@db:5432/todos?sslmode=disable"
 
 services:

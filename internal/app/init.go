@@ -31,8 +31,10 @@ const dbConnectTimeout = 10 * time.Second
 // @tag.name        todos
 // @tag.description Todo management endpoints.
 func Init() {
-	log := logger.New("debug")
-	cfg := config.New(log, "config/dev.yaml")
+	bootstrapLog := logger.New("info")
+	cfg := config.New(bootstrapLog, "config/dev.yaml")
+	log := logger.New(cfg.LogLevel)
+	log.Debug().Interface("config", cfg).Msg("loaded config")
 
 	if err := run(log, cfg); err != nil {
 		log.Fatal().Err(err).Msg("Failed to start server")
