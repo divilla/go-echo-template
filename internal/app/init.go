@@ -40,7 +40,7 @@ type dbPinger interface {
 
 var (
 	ErrInvalidMaxBodyBytes   = errors.New("http_max_body_bytes must be greater than 0")
-	ErrInvalidGracefulPeriod = errors.New("http_graceful_timeout_seconds must be greater than or equal to 0")
+	ErrInvalidGracefulPeriod = errors.New("http_graceful_timeout_seconds must be greater than 0")
 )
 
 // Init initializes dependencies, registers routes, and starts the HTTP server.
@@ -158,7 +158,7 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 }
 
 func newStartConfig(log *zerolog.Logger, cfg *config.Config) (echo.StartConfig, error) {
-	if cfg.HTTPGracefulTimeoutSeconds < 0 {
+	if cfg.HTTPGracefulTimeoutSeconds <= 0 {
 		return echo.StartConfig{}, ErrInvalidGracefulPeriod
 	}
 

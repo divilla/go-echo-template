@@ -55,17 +55,29 @@ func TestNewStartConfig(t *testing.T) {
 		assert.Equal(t, httpIdleTimeout, srv.IdleTimeout)
 	})
 
-	t.Run("rejects negative graceful timeout", func(t *testing.T) {
+	t.Run("rejects non-positive graceful timeout", func(t *testing.T) {
 		t.Parallel()
 
-		cfg := &config.Config{
-			AppHost:                    "localhost",
-			AppPort:                    "8080",
-			HTTPGracefulTimeoutSeconds: -1,
-		}
+		for _, tc := range []struct {
+			name    string
+			seconds int
+		}{
+			{name: "zero", seconds: 0},
+			{name: "negative", seconds: -1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 
-		_, err := newStartConfig(&log, cfg)
-		require.ErrorIs(t, err, ErrInvalidGracefulPeriod)
+				cfg := &config.Config{
+					AppHost:                    "localhost",
+					AppPort:                    "8080",
+					HTTPGracefulTimeoutSeconds: tc.seconds,
+				}
+
+				_, err := newStartConfig(&log, cfg)
+				require.ErrorIs(t, err, ErrInvalidGracefulPeriod)
+			})
+		}
 	})
 }
 
