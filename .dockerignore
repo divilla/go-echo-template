@@ -1,10 +1,11 @@
 .idea
+.vscode
 .git
 .github
 config.yaml
 config.yaml.defaults
 db
-nginx
+scripts
 
 .dockerignore
 .env
@@ -13,10 +14,12 @@ nginx
 .gitignore
 
 coverage.txt
+**/*_test.go
 
 docker-compose.yml
 docker-compose.yaml
 
+ARCHITECTURE.md
 LICENSE
 Makefile
 README*
