@@ -44,6 +44,7 @@ func TestNewStartConfig(t *testing.T) {
 		sc, err := newStartConfig(&log, cfg)
 		require.NoError(t, err)
 		assert.Equal(t, "127.0.0.1:9090", sc.Address)
+		assert.True(t, sc.HideBanner)
 		assert.Equal(t, time.Duration(testGracefulSec)*time.Second, sc.GracefulTimeout)
 		require.NotNil(t, sc.BeforeServeFunc)
 
@@ -571,4 +572,20 @@ func TestRequestTimeout(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		assert.JSONEq(t, `{"message":"Service Unavailable"}`, rec.Body.String())
 	})
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
+
+	log := zerolog.Nop()
+	e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", http.NoBody)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "nosniff", rec.Header().Get(echo.HeaderXContentTypeOptions))
+	assert.Equal(t, "SAMEORIGIN", rec.Header().Get(echo.HeaderXFrameOptions))
 }

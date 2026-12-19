@@ -130,6 +130,7 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 	e.Use(middleware.RequestID())
 	e.Use(requestLogger)
 	e.Use(middleware.Recover())
+	e.Use(middleware.Secure())
 	e.Use(bodyLimit)
 	e.Use(requestTimeout)
 
@@ -164,6 +165,7 @@ func newStartConfig(log *zerolog.Logger, cfg *config.Config) (echo.StartConfig, 
 
 	return echo.StartConfig{
 		Address:         net.JoinHostPort(cfg.AppHost, cfg.AppPort),
+		HideBanner:      true,
 		GracefulTimeout: time.Duration(cfg.HTTPGracefulTimeoutSeconds) * time.Second,
 		OnShutdownError: func(err error) {
 			log.Error().Err(err).Msg("failed to shut down server gracefully")
