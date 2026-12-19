@@ -12,6 +12,7 @@ import (
 
 	"github.com/divilla/go-echo-template/internal/models"
 	"github.com/divilla/go-echo-template/pkg/config"
+	"github.com/divilla/go-echo-template/pkg/httpx"
 	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,7 @@ import (
 const (
 	testBodyLimitBytes int64 = 16
 	testGracefulSec    int   = 15
+	testRequestTimeout       = 20 * time.Millisecond
 )
 
 var errUnexpectedBoom = errors.New("unexpected boom")
@@ -429,4 +431,70 @@ func TestSwaggerToggle(t *testing.T) {
 	enabled.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusFound, rec.Code)
 	assert.Equal(t, "/swagger/index.html", rec.Header().Get("Location"))
+}
+
+func TestRequestTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sets request context deadline and maps wrapped deadline exceeded to 503", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+		require.NoError(t, err)
+
+		var hasDeadline bool
+
+		var remaining time.Duration
+
+		e.GET("/slow", func(c *echo.Context) error {
+			var deadline time.Time
+
+			deadline, hasDeadline = c.Request().Context().Deadline()
+			remaining = time.Until(deadline)
+
+			return httpx.HTTPError(context.DeadlineExceeded)
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/slow", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.True(t, hasDeadline)
+		assert.Positive(t, remaining)
+		assert.LessOrEqual(t, remaining, httpRequestTimeout)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.JSONEq(t, `{"message":"Service Unavailable"}`, rec.Body.String())
+
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		require.Len(t, lines, 1)
+		assert.Contains(t, lines[0], `"level":"error"`)
+		assert.Contains(t, lines[0], `"status":503`)
+	})
+
+	t.Run("cancels request context when timeout elapses", func(t *testing.T) {
+		t.Parallel()
+
+		timeoutMiddleware, err := newRequestTimeout(testRequestTimeout)
+		require.NoError(t, err)
+
+		log := zerolog.Nop()
+		e := echo.New()
+		e.HTTPErrorHandler = jsonErrorHandler(&log)
+		e.Use(timeoutMiddleware)
+		e.GET("/hang", func(c *echo.Context) error {
+			<-c.Request().Context().Done()
+
+			return c.Request().Context().Err()
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hang", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.JSONEq(t, `{"message":"Service Unavailable"}`, rec.Body.String())
+	})
 }

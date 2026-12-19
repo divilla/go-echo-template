@@ -29,6 +29,7 @@ const (
 	dbReadyPingTimeout    = 2 * time.Second
 	httpReadHeaderTimeout = 5 * time.Second
 	httpReadTimeout       = 15 * time.Second
+	httpRequestTimeout    = 25 * time.Second
 	httpWriteTimeout      = 30 * time.Second
 	httpIdleTimeout       = 60 * time.Second
 )
@@ -112,6 +113,11 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 		return nil, err
 	}
 
+	requestTimeout, err := newRequestTimeout(httpRequestTimeout)
+	if err != nil {
+		return nil, err
+	}
+
 	v, err := newValidator()
 	if err != nil {
 		return nil, err
@@ -125,6 +131,7 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo
 	e.Use(requestLogger)
 	e.Use(middleware.Recover())
 	e.Use(bodyLimit)
+	e.Use(requestTimeout)
 
 	e.Validator = v
 
@@ -199,6 +206,10 @@ func readyz(pinger dbPinger) echo.HandlerFunc {
 
 func redirectSwagger(c *echo.Context) error {
 	return c.Redirect(http.StatusFound, "/swagger/index.html")
+}
+
+func newRequestTimeout(timeout time.Duration) (echo.MiddlewareFunc, error) {
+	return middleware.ContextTimeoutConfig{Timeout: timeout}.ToMiddleware()
 }
 
 func newRequestLogger() (echo.MiddlewareFunc, error) {
