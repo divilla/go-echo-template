@@ -36,7 +36,7 @@ func (s *Service) ListTodos(ctx context.Context) ([]models.Todo, error) {
 	return s.repo.List(ctx)
 }
 
-// GetTodo validates the request and returns a todo by id.
+// GetTodo returns a todo by id.
 func (s *Service) GetTodo(ctx context.Context, req *models.TodoIDRequest) (models.Todo, error) {
 	return s.repo.Get(ctx, req.ID)
 }
@@ -65,7 +65,7 @@ func (s *Service) UpdateTodo(ctx context.Context, req *models.TodoUpdateRequest)
 	return s.repo.Update(ctx, req)
 }
 
-// DeleteTodo validates the request and deletes the todo.
+// DeleteTodo deletes a todo by id.
 func (s *Service) DeleteTodo(ctx context.Context, req *models.TodoIDRequest) error {
 	return s.repo.Delete(ctx, req.ID)
 }
