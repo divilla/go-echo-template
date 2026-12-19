@@ -101,10 +101,6 @@ linters:
     rules:
       - linters:
           - godot
-          - paralleltest
-        path: integration-test
-      - linters:
-          - godot
         path: internal
     paths:
       - bin/
@@ -115,7 +111,6 @@ linters:
 formatters:
   enable:
     - gci
-    - gofmt
     - gofumpt
     - goimports
   settings:

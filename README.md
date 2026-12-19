@@ -17,7 +17,7 @@ cp .env.example .env       # create local env config (not committed)
 make compose-up            # start PostgreSQL
 make db-migrate-up         # apply SQL migrations
 make db-seed               # optional: seed demo todos
-make run                   # update Swagger docs and start server
+make run                   # start server
 ```
 
 With `.env` copied from `.env.example`, the server listens on `http://localhost:8080` and Swagger UI is available at `http://localhost:8080/swagger`.

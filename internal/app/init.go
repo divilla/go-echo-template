@@ -64,7 +64,7 @@ func Init() {
 	log.Debug().Interface("config", cfg).Msg("loaded config")
 
 	if err := run(log, cfg); err != nil {
-		log.Fatal().Err(err).Msg("Failed to start server")
+		log.Fatal().Err(err).Msg("Server exited with error")
 	}
 }
 

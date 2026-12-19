@@ -41,8 +41,7 @@ format: ### Run code formatter
 	golangci-lint fmt
 .PHONY: format
 
-run: deps swag-v1 ### run server with updated swagger docs
-	go mod download && \
+run: ### run server
 	CGO_ENABLED=0 go run ./cmd/server
 .PHONY: run
 
