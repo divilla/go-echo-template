@@ -240,3 +240,50 @@ func TestCustomValidatorNestedJSONResponse(t *testing.T) {
 		}
 	}`, rec.Body.String())
 }
+
+func TestEchoLoggingAndRequestID(t *testing.T) {
+	t.Parallel()
+
+	t.Run("routes echo request logs through zerolog and correlates request_id", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+		e, err := newEcho(&log, nil, testBodyLimitBytes)
+		require.NoError(t, err)
+
+		e.GET("/boom", func(_ *echo.Context) error {
+			return errUnexpectedBoom
+		})
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/boom", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		reqID := rec.Header().Get(echo.HeaderXRequestID)
+		require.NotEmpty(t, reqID)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Contains(t, buf.String(), `"request_id":"`+reqID+`"`)
+		assert.Contains(t, buf.String(), `"message":"request failed"`)
+		assert.Contains(t, buf.String(), `"message":"REQUEST_ERROR"`)
+	})
+
+	t.Run("respects zerolog level for echo request logs", func(t *testing.T) {
+		t.Parallel()
+
+		var buf bytes.Buffer
+
+		log := zerolog.New(&buf).Level(zerolog.WarnLevel)
+		e, err := newEcho(&log, nil, testBodyLimitBytes)
+		require.NoError(t, err)
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.NotEmpty(t, rec.Header().Get(echo.HeaderXRequestID))
+		assert.Empty(t, buf.String())
+	})
+}

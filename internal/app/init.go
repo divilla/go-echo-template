@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -102,10 +103,12 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, maxBodyBytes int64) (*echo
 	}
 
 	e := echo.New()
+	e.Logger = slog.New(zerolog.NewSlogHandler(*log))
 	e.HTTPErrorHandler = jsonErrorHandler(log)
 
-	e.Use(middleware.RequestLogger()) // log requests with log/slog
-	e.Use(middleware.Recover())       // recover from panics and return an error
+	e.Use(middleware.RequestID())
+	e.Use(middleware.RequestLogger())
+	e.Use(middleware.Recover())
 	e.Use(bodyLimit)
 
 	e.Validator = v
@@ -158,9 +161,11 @@ func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 			return
 		}
 
+		reqID := c.Response().Header().Get(echo.HeaderXRequestID)
+
 		code, resp := resolveHTTPError(err)
 		if code >= http.StatusInternalServerError {
-			log.Error().Err(err).Msg("request failed")
+			log.Error().Err(err).Str("request_id", reqID).Msg("request failed")
 		}
 
 		var writeErr error
@@ -171,7 +176,7 @@ func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
 		}
 
 		if writeErr != nil {
-			log.Error().Err(writeErr).Msg("failed to write error response")
+			log.Error().Err(writeErr).Str("request_id", reqID).Msg("failed to write error response")
 		}
 	}
 }
