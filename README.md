@@ -111,11 +111,11 @@ Database commands read `PG_CONN` from your environment or `.env` (`.env.example`
 
 | Command | Description |
 | :--- | :--- |
-| `make db-create` | *(Optional)* Creates the database from `PG_CONN` via `db/sql/create.sql` (skipped if it already exists; Docker Compose also creates `todos` automatically on first boot). |
-| `make db-migrate-create <name>` | Creates a new `<timestamp>_<name>.{up,down}.sql` migration pair in `db/migrations/`. |
+| `make db-create` | *(Optional)* Creates the database from `PG_CONN` via `db/sql/create.sql` using local `psql` when installed or falling back to the Docker Compose `db` container (skipped if it already exists; Docker Compose also creates `todos` automatically on first boot). |
+| `make db-migrate-create NAME=<name>` | Creates a new `<timestamp>_<name>.{up,down}.sql` migration pair in `db/migrations/`. |
 | `make db-migrate-up` | Applies all pending SQL migrations in `db/migrations/`. |
 | `make db-migrate-down` | Rolls back the latest migration (1 step). |
-| `make db-seed` | *(Optional)* Seeds demo data via `db/sql/seed.sql` (idempotent; run `make db-migrate-up` first). |
+| `make db-seed` | *(Optional)* Seeds demo data via `db/sql/seed.sql` using local `psql` when installed or falling back to the Docker Compose `db` container (idempotent; run `make db-migrate-up` first). |
 
 Typical local setup:
 
