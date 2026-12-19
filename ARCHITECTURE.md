@@ -27,7 +27,9 @@ pkg/                      # Reusable infra helpers, shared errors, and external-
 docs/                     # Generated Swagger files (docs.go, swagger.json, swagger.yaml) — do not hand-edit
 db/migrations/            # golang-migrate SQL migrations (*.up.sql / *.down.sql)
 db/sql/                   # Manual SQL initialization scripts
-config/                   # Environment config files (gitignored)
+config.yaml               # Local YAML config file (gitignored; copy from config.yaml.defaults)
+config.yaml.defaults      # Reference listing all YAML config options and defaults (not loaded at runtime)
+.env.example              # Template listing all env config options (not loaded at runtime; copy to .env)
 ```
 
 ## 2. Architecture & Layer Boundaries
@@ -70,7 +72,7 @@ config/                   # Environment config files (gitignored)
 
 - **`internal/app/`:** Composition root invoked by `cmd/server/main.go`. Initializes logger, config, DB pool, and Echo (middleware, `CustomValidator`, `jsonErrorHandler`, `/swagger`, `/swagger/`, `/swagger/*`), and wires each module's `Repo`/`Adapter`, `Service`(s), and `API`. Hosts top-level Swagger 2.0 metadata on `Init()` (`@title`, `@version`, `@description`, `@license.name`, `@BasePath /api/v1`, per-module `@tag.name`/`@tag.description`); omit `@host` and `@schemes` so Swagger UI targets the serving origin.
 - **`internal/models/`:** Shared domain entities, request DTOs (`json`, `validate`, and Swagger `format`/`minLength`/`example` tags), and `ErrorResponse`. Prefer `swag`-recognized `validate` constraints (e.g., `required,gte=1` rather than `gt=0`) so runtime validation and generated OpenAPI schemas stay aligned.
-- **`pkg/`:** Reusable infrastructure helpers (`errs`, `httpx`) and thin external wrappers (`config`, `db`, `logger`, external clients consumed by module `adapter*.go`).
+- **`pkg/`:** Reusable infrastructure helpers (`errs`, `httpx`) and thin external wrappers (`config`, `db`, `logger`, external clients consumed by module `adapter*.go`). Configuration follows the override sequence `APP_DEFAULTS` → `config.yaml` → `.env` → `ENV_VARS`; keep `config.yaml.defaults` and `.env.example` updated whenever config options change (neither reference file is loaded at runtime).
 
 ## 3. Unit Testing
 

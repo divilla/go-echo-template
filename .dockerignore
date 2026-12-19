@@ -1,7 +1,8 @@
 .idea
 .git
 .github
-config
+config.yaml
+config.yaml.defaults
 db
 nginx
 

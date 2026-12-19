@@ -18,43 +18,57 @@ const testFilePerm = 0o600
 func TestNewPrecedence(t *testing.T) {
 	log := zerolog.Nop()
 
-	t.Run("falls back to .env.example when .env is missing", func(t *testing.T) {
+	t.Run("ignores .env.example and uses defaults when .env and config.yaml are missing", func(t *testing.T) {
 		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
 		dir := t.TempDir()
-		writeFile(t, dir, ".env.example", "PG_CONN=postgres://ex@localhost/exdb\nAPP_PORT=8001\n")
+		writeFile(t, dir, ".env.example", "PG_CONN=postgres://ex@localhost/exdb\nAPP_PORT=8001\nLOG_LEVEL=debug\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config/missing.yaml")
-		require.Equal(t, "postgres://ex@localhost/exdb", cfg.PGConn)
-		require.Equal(t, "8001", cfg.AppPort)
+		cfg := config.New(&log, "config.yaml")
+		require.Empty(t, cfg.PGConn)
+		require.Equal(t, "8080", cfg.AppPort)
 		require.Equal(t, "localhost", cfg.AppHost)
 		require.Equal(t, "info", cfg.LogLevel)
 	})
 
-	t.Run(".env overrides .env.example per key", func(t *testing.T) {
+	t.Run("loads config.yaml when present", func(t *testing.T) {
 		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
 		dir := t.TempDir()
-		writeFile(t, dir, ".env.example", "PG_CONN=postgres://ex@localhost/exdb\nAPP_PORT=8001\nLOG_LEVEL=debug\n")
-		writeFile(t, dir, ".env", "PG_CONN=postgres://dot@localhost/dotdb\n")
+		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config/missing.yaml")
-		require.Equal(t, "postgres://dot@localhost/dotdb", cfg.PGConn)
+		cfg := config.New(&log, "config.yaml")
+		require.Equal(t, "postgres://yaml@localhost/yamldb", cfg.PGConn)
 		require.Equal(t, "8001", cfg.AppPort)
+		require.Equal(t, "0.0.0.0", cfg.AppHost)
 		require.Equal(t, "debug", cfg.LogLevel)
 	})
 
-	t.Run("environment overrides .env and .env.example", func(t *testing.T) {
+	t.Run(".env overrides config.yaml per key", func(t *testing.T) {
+		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
+		dir := t.TempDir()
+		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
+		writeFile(t, dir, ".env", "PG_CONN=postgres://dot@localhost/dotdb\n")
+		t.Chdir(dir)
+
+		cfg := config.New(&log, "config.yaml")
+		require.Equal(t, "postgres://dot@localhost/dotdb", cfg.PGConn)
+		require.Equal(t, "8001", cfg.AppPort)
+		require.Equal(t, "0.0.0.0", cfg.AppHost)
+		require.Equal(t, "debug", cfg.LogLevel)
+	})
+
+	t.Run("environment overrides .env and config.yaml", func(t *testing.T) {
 		unsetEnv(t, "PG_CONN", "APP_HOST", "APP_PORT", "LOG_LEVEL")
 		t.Setenv("PG_CONN", "postgres://env@localhost/envdb")
 		t.Setenv("LOG_LEVEL", "warn")
 
 		dir := t.TempDir()
-		writeFile(t, dir, ".env.example", "PG_CONN=postgres://ex@localhost/exdb\nAPP_PORT=8001\nLOG_LEVEL=debug\n")
+		writeFile(t, dir, "config.yaml", "app_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
 		writeFile(t, dir, ".env", "PG_CONN=postgres://dot@localhost/dotdb\nAPP_PORT=8002\nLOG_LEVEL=error\n")
 		t.Chdir(dir)
 
-		cfg := config.New(&log, "config/missing.yaml")
+		cfg := config.New(&log, "config.yaml")
 		require.Equal(t, "postgres://env@localhost/envdb", cfg.PGConn)
 		require.Equal(t, "8002", cfg.AppPort)
 		require.Equal(t, "warn", cfg.LogLevel)

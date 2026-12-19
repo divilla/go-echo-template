@@ -1,6 +1,9 @@
 package config
 
 import (
+	"errors"
+	"os"
+
 	"github.com/ilyakaznacheev/cleanenv"
 	"github.com/joho/godotenv"
 	"github.com/rs/zerolog"
@@ -17,14 +20,17 @@ func New(log *zerolog.Logger, filename string) *Config {
 	var cfg Config
 
 	loadEnvFile(log, ".env")
-	loadEnvFile(log, ".env.example")
 
 	if err := cleanenv.ReadConfig(filename, &cfg); err != nil {
-		log.Warn().Err(err).Msgf("%s missing", filename)
-	}
+		if errors.Is(err, os.ErrNotExist) {
+			log.Warn().Err(err).Msgf("%s missing", filename)
+		} else {
+			log.Warn().Err(err).Msgf("failed to load %s", filename)
+		}
 
-	if err := cleanenv.ReadEnv(&cfg); err != nil {
-		log.Warn().Err(err).Msg("env config error")
+		if envErr := cleanenv.ReadEnv(&cfg); envErr != nil {
+			log.Warn().Err(envErr).Msg("env config error")
+		}
 	}
 
 	return &cfg

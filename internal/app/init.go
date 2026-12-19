@@ -32,7 +32,7 @@ const dbConnectTimeout = 10 * time.Second
 // @tag.description Todo management endpoints.
 func Init() {
 	bootstrapLog := logger.New("info")
-	cfg := config.New(bootstrapLog, "config/dev.yaml")
+	cfg := config.New(bootstrapLog, "config.yaml")
 	log := logger.New(cfg.LogLevel)
 	log.Debug().Interface("config", cfg).Msg("loaded config")
 
