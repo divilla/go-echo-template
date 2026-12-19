@@ -88,7 +88,7 @@ config.yaml.defaults      # Reference listing all YAML config options and defaul
 
 | Area | Rules |
 | :--- | :--- |
-| **Formatting** | Format via `make format` (`go fix`, `gofumpt` with grouped params, `gci -s standard -s default`). |
+| **Formatting** | Format via `make format` (`go fix`, `golangci-lint fmt`: `gci`, `gofmt`, `gofumpt` with grouped params, `goimports`). |
 | **Whitespace** | Follow `wsl_v5` and `nlreturn` (blank line before `return` when preceded by other statements). |
 | **Errors** | Static sentinels (`err113`), `%w` / `errors.Is` / `errors.As` (`errorlint`), check all errors/type assertions/blanks (`errcheck`). |
 | **Logging & constants** | Use `zerolog`; never `fmt.Print*`/`print`/`println` (`forbidigo`). Extract magic numbers into constants (`mnd`). |
@@ -110,7 +110,7 @@ Run after every code edit; do not consider a task complete until this exits `0`:
 make pre-commit
 ```
 
-Runs in sequence: `format` (`go fix`, `gofumpt`, `gci`) → `linter-golangci` (`golangci-lint run`) → `test` (`go test -race` on `./internal/... ./pkg/...`) → `cover` (enforces `100.0%` on every function in `internal/<module>/service*.go`).
+Runs in sequence: `format` (`go fix`, `golangci-lint fmt`) → `linter-golangci` (`golangci-lint run`) → `test` (`go test -race` on `./internal/... ./pkg/...`) → `cover` (enforces `100.0%` on every function in `internal/<module>/service*.go`).
 
 ### Conditional Gates
 

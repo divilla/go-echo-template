@@ -1,13 +1,11 @@
 BASE_STACK = docker compose -f docker-compose.yaml
-INTEGRATION_TEST_STACK = $(BASE_STACK) -f docker-compose-integration-test.yml
-ALL_STACK = $(BASE_STACK)
 
 # HELP =================================================================================================================
 # This will output the help for each task
 # thanks to https://marmelab.com/blog/2016/02/29/auto-documented-makefile.html
 
 help: ## Display this help screen
-	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z0-9_-]+:.*?##/ { printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 .PHONY: help
 
 compose-up: ### Run docker compose (database only)
@@ -18,13 +16,8 @@ compose-up-all: ### Run docker compose (database and backend)
 	$(BASE_STACK) up --build -d
 .PHONY: compose-up-all
 
-compose-up-integration-test: ### Run docker compose with integration test
-	$(INTEGRATION_TEST_STACK) up --build --abort-on-container-exit --exit-code-from integration-test; exit_code=$$?; \
-	$(INTEGRATION_TEST_STACK) down --remove-orphans; exit $$exit_code
-.PHONY: compose-up-integration-test
-
 compose-down: ### Down docker compose
-	$(ALL_STACK) down --remove-orphans
+	$(BASE_STACK) down --remove-orphans
 .PHONY: compose-down
 
 swag-v1: ### generate Swagger 2.0 docs
@@ -45,8 +38,7 @@ fix-diff: ### Show code changes by `go fix`
 
 format: ### Run code formatter
 	go fix ./...
-	gofumpt -l -w .
-	gci write . --skip-generated -s standard -s default
+	golangci-lint fmt
 .PHONY: format
 
 run: deps swag-v1 ### run server with updated swagger docs
@@ -54,8 +46,8 @@ run: deps swag-v1 ### run server with updated swagger docs
 	CGO_ENABLED=0 go run ./cmd/server
 .PHONY: run
 
-docker-rm-volume: ### remove docker volume
-	docker volume rm go-echo-template_db_data
+docker-rm-volume: ### remove docker compose volumes
+	$(BASE_STACK) down -v
 .PHONY: docker-rm-volume
 
 linter-golangci: ### check by golangci linter
@@ -83,10 +75,6 @@ cover: test ### verify 100% unit test coverage for module services
 			if (fail) { print "Service coverage must be 100.0%" > "/dev/stderr"; exit 1 } \
 		}'
 .PHONY: cover
-
-integration-test: ### run integration-test
-	go clean -testcache && go test -v ./integration-test/...
-.PHONY: integration-test
 
 ifneq ($(filter db-create db-seed db-migrate-up db-migrate-down,$(MAKECMDGOALS)),)
 _PG_CONN := $(PG_CONN)
@@ -148,7 +136,8 @@ db-migrate-down: ### run migrations down (1 step)
 .PHONY: db-migrate-down
 
 bin-deps: ### install tools
-	go install tool
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install github.com/swaggo/swag/cmd/swag@v1.16.2
 	go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 .PHONY: bin-deps
