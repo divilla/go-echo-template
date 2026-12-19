@@ -26,11 +26,16 @@ import (
 
 const (
 	dbConnectTimeout      = 10 * time.Second
+	dbReadyPingTimeout    = 2 * time.Second
 	httpReadHeaderTimeout = 5 * time.Second
 	httpReadTimeout       = 15 * time.Second
 	httpWriteTimeout      = 30 * time.Second
 	httpIdleTimeout       = 60 * time.Second
 )
+
+type dbPinger interface {
+	Ping(ctx context.Context) error
+}
 
 var (
 	ErrInvalidMaxBodyBytes   = errors.New("http_max_body_bytes must be greater than 0")
@@ -70,7 +75,7 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 	}
 	defer pool.Close()
 
-	e, err := newEcho(log, pool, cfg.HTTPMaxBodyBytes)
+	e, err := newEcho(log, pool, cfg)
 	if err != nil {
 		return err
 	}
@@ -87,12 +92,12 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 	return nil
 }
 
-func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, maxBodyBytes int64) (*echo.Echo, error) {
-	if maxBodyBytes <= 0 {
+func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo.Echo, error) {
+	if cfg.HTTPMaxBodyBytes <= 0 {
 		return nil, ErrInvalidMaxBodyBytes
 	}
 
-	bodyLimit, err := middleware.BodyLimitConfig{LimitBytes: maxBodyBytes}.ToMiddleware()
+	bodyLimit, err := middleware.BodyLimitConfig{LimitBytes: cfg.HTTPMaxBodyBytes}.ToMiddleware()
 	if err != nil {
 		return nil, err
 	}
@@ -113,10 +118,20 @@ func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, maxBodyBytes int64) (*echo
 
 	e.Validator = v
 
+	var pinger dbPinger
+	if pool != nil {
+		pinger = pool
+	}
+
 	e.GET("/", hello)
-	e.GET("/swagger", redirectSwagger)
-	e.GET("/swagger/", redirectSwagger)
-	e.GET("/swagger/*", echoSwagger.WrapHandler)
+	e.GET("/healthz", healthz)
+	e.GET("/readyz", readyz(pinger))
+
+	if cfg.SwaggerEnabled {
+		e.GET("/swagger", redirectSwagger)
+		e.GET("/swagger/", redirectSwagger)
+		e.GET("/swagger/*", echoSwagger.WrapHandler)
+	}
 
 	todoRepo := todos.NewRepo(pool)
 	todoService := todos.NewService(todoRepo)
@@ -151,8 +166,29 @@ func hello(c *echo.Context) error {
 	return c.String(http.StatusOK, "Hello, World!")
 }
 
+func healthz(c *echo.Context) error {
+	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func readyz(pinger dbPinger) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if pinger == nil {
+			return echo.ErrServiceUnavailable
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), dbReadyPingTimeout)
+		defer cancel()
+
+		if err := pinger.Ping(ctx); err != nil {
+			return echo.ErrServiceUnavailable.Wrap(err)
+		}
+
+		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+
 func redirectSwagger(c *echo.Context) error {
-	return c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
+	return c.Redirect(http.StatusFound, "/swagger/index.html")
 }
 
 func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {

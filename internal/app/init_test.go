@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -74,14 +75,14 @@ func TestNewEchoBodyLimit(t *testing.T) {
 	t.Run("rejects non-positive body limit", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newEcho(&log, nil, 0)
+		_, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: 0})
 		require.ErrorIs(t, err, ErrInvalidMaxBodyBytes)
 	})
 
 	t.Run("returns 413 when payload exceeds limit", func(t *testing.T) {
 		t.Parallel()
 
-		e, err := newEcho(&log, nil, testBodyLimitBytes)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
 		require.NoError(t, err)
 
 		req := httptest.NewRequestWithContext(
@@ -250,7 +251,7 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 		var buf bytes.Buffer
 
 		log := zerolog.New(&buf).Level(zerolog.InfoLevel)
-		e, err := newEcho(&log, nil, testBodyLimitBytes)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
 		require.NoError(t, err)
 
 		e.GET("/boom", func(_ *echo.Context) error {
@@ -275,7 +276,7 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 		var buf bytes.Buffer
 
 		log := zerolog.New(&buf).Level(zerolog.WarnLevel)
-		e, err := newEcho(&log, nil, testBodyLimitBytes)
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
 		require.NoError(t, err)
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
@@ -286,4 +287,85 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 		assert.NotEmpty(t, rec.Header().Get(echo.HeaderXRequestID))
 		assert.Empty(t, buf.String())
 	})
+}
+
+type fakePinger struct {
+	err error
+}
+
+func (f fakePinger) Ping(_ context.Context) error {
+	return f.err
+}
+
+func TestHealthEndpoints(t *testing.T) {
+	t.Parallel()
+
+	t.Run("healthz returns ok", func(t *testing.T) {
+		t.Parallel()
+
+		log := zerolog.Nop()
+		e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+		require.NoError(t, err)
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", http.NoBody)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
+	})
+
+	t.Run("readyz reports ok or 503 based on db ping", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name   string
+			pinger dbPinger
+			status int
+		}{
+			{name: "healthy", pinger: fakePinger{}, status: http.StatusOK},
+			{name: "nil pinger", pinger: nil, status: http.StatusServiceUnavailable},
+			{name: "ping error", pinger: fakePinger{err: errUnexpectedBoom}, status: http.StatusServiceUnavailable},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				log := zerolog.Nop()
+				e := echo.New()
+				e.HTTPErrorHandler = jsonErrorHandler(&log)
+				e.GET("/readyz", readyz(tc.pinger))
+
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", http.NoBody)
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+
+				assert.Equal(t, tc.status, rec.Code)
+			})
+		}
+	})
+}
+
+func TestSwaggerToggle(t *testing.T) {
+	t.Parallel()
+
+	log := zerolog.Nop()
+
+	disabled, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes, SwaggerEnabled: false})
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/swagger", http.NoBody)
+	rec := httptest.NewRecorder()
+	disabled.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	enabled, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes, SwaggerEnabled: true})
+	require.NoError(t, err)
+
+	req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/swagger", http.NoBody)
+	rec = httptest.NewRecorder()
+	enabled.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, "/swagger/index.html", rec.Header().Get("Location"))
 }

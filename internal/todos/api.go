@@ -10,7 +10,6 @@ import (
 
 // API exposes HTTP endpoints for todos.
 type API struct {
-	e *echo.Echo
 	g *echo.Group
 	s *Service
 }
@@ -18,7 +17,6 @@ type API struct {
 // NewAPI registers todo RPC routes on the Echo instance.
 func NewAPI(e *echo.Echo, s *Service) *API {
 	a := &API{
-		e: e,
 		g: e.Group("/api").Group("/v1").Group("/todos"),
 		s: s,
 	}

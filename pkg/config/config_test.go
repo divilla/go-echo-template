@@ -23,7 +23,7 @@ const (
 )
 
 //nolint:paralleltest // Subtests mutate process environment variables and working directory.
-func TestNewPrecedence(t *testing.T) {
+func TestNewDefaultsAndYAML(t *testing.T) {
 	log := zerolog.Nop()
 
 	t.Run("ignores .env.example and uses defaults when .env and config.yaml are missing", func(t *testing.T) {
@@ -39,12 +39,13 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "info", cfg.LogLevel)
 		require.Equal(t, defaultMaxBodyBytes, cfg.HTTPMaxBodyBytes)
 		require.Equal(t, defaultGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
+		require.False(t, cfg.SwaggerEnabled)
 	})
 
 	t.Run("loads config.yaml when present", func(t *testing.T) {
 		unsetConfigEnv(t)
 		dir := t.TempDir()
-		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\nhttp_max_body_bytes: 2097152\nhttp_graceful_timeout_seconds: 25\npg_conn: postgres://yaml@localhost/yamldb\n")
+		writeFile(t, dir, "config.yaml", "app_host: 0.0.0.0\napp_port: \"8001\"\nlog_level: debug\nhttp_max_body_bytes: 2097152\nhttp_graceful_timeout_seconds: 25\nswagger_enabled: true\npg_conn: postgres://yaml@localhost/yamldb\n")
 		t.Chdir(dir)
 
 		cfg := config.New(&log, "config.yaml")
@@ -54,7 +55,13 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "debug", cfg.LogLevel)
 		require.Equal(t, yamlMaxBodyBytes, cfg.HTTPMaxBodyBytes)
 		require.Equal(t, yamlGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
+		require.True(t, cfg.SwaggerEnabled)
 	})
+}
+
+//nolint:paralleltest // Subtests mutate process environment variables and working directory.
+func TestNewPrecedence(t *testing.T) {
+	log := zerolog.Nop()
 
 	t.Run(".env overrides config.yaml per key", func(t *testing.T) {
 		unsetConfigEnv(t)
@@ -76,6 +83,7 @@ func TestNewPrecedence(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "warn")
 		t.Setenv("HTTP_MAX_BODY_BYTES", "524288")
 		t.Setenv("HTTP_GRACEFUL_TIMEOUT_SECONDS", "30")
+		t.Setenv("SWAGGER_ENABLED", "true")
 
 		dir := t.TempDir()
 		writeFile(t, dir, "config.yaml", "app_port: \"8001\"\nlog_level: debug\npg_conn: postgres://yaml@localhost/yamldb\n")
@@ -88,6 +96,7 @@ func TestNewPrecedence(t *testing.T) {
 		require.Equal(t, "warn", cfg.LogLevel)
 		require.Equal(t, envMaxBodyBytes, cfg.HTTPMaxBodyBytes)
 		require.Equal(t, envGracefulSec, cfg.HTTPGracefulTimeoutSeconds)
+		require.True(t, cfg.SwaggerEnabled)
 	})
 }
 
@@ -130,6 +139,7 @@ func unsetConfigEnv(t *testing.T) {
 		"LOG_LEVEL",
 		"HTTP_MAX_BODY_BYTES",
 		"HTTP_GRACEFUL_TIMEOUT_SECONDS",
+		"SWAGGER_ENABLED",
 	} {
 		t.Setenv(key, "")
 		require.NoError(t, os.Unsetenv(key))

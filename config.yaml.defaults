@@ -19,3 +19,6 @@ log_level: info
 # PostgreSQL connection string (required; e.g. postgres://postgres:postgres@localhost:5432/todos?sslmode=disable)
 # sslmode: disable | allow | prefer | require | verify-ca | verify-full
 pg_conn:
+
+# Enable Swagger UI endpoints (/swagger/*)
+swagger_enabled: false

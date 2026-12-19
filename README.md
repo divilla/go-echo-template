@@ -2,6 +2,49 @@
 
 RPC-style HTTP API template built with Go, Echo v5, pgx/v5, and zerolog. See [ARCHITECTURE.md](ARCHITECTURE.md) for architecture conventions and quality gates.
 
+## Quickstart
+
+### Prerequisites
+
+- Go 1.26+
+- Docker & Docker Compose (for local PostgreSQL or full stack)
+- Dev tools (`make bin-deps` installs `golangci-lint`, `govulncheck`, `swag`, and `migrate`)
+
+### Local Setup
+
+```bash
+cp .env.example .env       # create local env config (not committed)
+make compose-up            # start PostgreSQL
+make db-migrate-up         # apply SQL migrations
+make db-seed               # optional: seed demo todos
+make run                   # update Swagger docs and start server
+```
+
+With `.env` copied from `.env.example`, the server listens on `http://localhost:8080` and Swagger UI is available at `http://localhost:8080/swagger`.
+
+## Docker
+
+```bash
+make compose-up            # start PostgreSQL only
+make compose-up-all        # build and start both PostgreSQL and the Go API
+make compose-down          # stop containers
+make docker-rm-volume      # stop containers and remove Docker Compose volumes
+```
+
+## Endpoints
+
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/` | `GET` | Basic greeting |
+| `/healthz` | `GET` | Liveness probe (`200 {"status":"ok"}`) |
+| `/readyz` | `GET` | Readiness probe (pings PostgreSQL; `200` or `503`) |
+| `/swagger` | `GET` | Redirects (`302`) to `/swagger/index.html` when `SWAGGER_ENABLED=true` |
+| `/api/v1/todos/list` | `POST` | List all todos |
+| `/api/v1/todos/get` | `POST` | Get todo by ID |
+| `/api/v1/todos/create` | `POST` | Create a new todo |
+| `/api/v1/todos/update` | `POST` | Update an existing todo |
+| `/api/v1/todos/delete` | `POST` | Delete todo by ID |
+
 ## Configuration
 
 The server supports configuration via a single root `config.yaml` file, a `.env` file, and OS environment variables. Both `config.yaml` and `.env` are gitignored; example templates are committed to the repository and are **not** loaded automatically at runtime.
@@ -45,6 +88,7 @@ Configuration values are resolved from highest to lowest priority:
 | `http_max_body_bytes` | `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size in bytes (1 MiB) |
 | `log_level` | `LOG_LEVEL` | `info` | Application log level |
 | `pg_conn` | `PG_CONN` | *(none)* | PostgreSQL connection string (omitted from JSON/config debug logs) |
+| `swagger_enabled` | `SWAGGER_ENABLED` | `false` | Enable Swagger UI endpoints (`/swagger/*`) |
 
 ### Log Levels
 

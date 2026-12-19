@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [master, dev]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install tools
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+          go install github.com/swaggo/swag/cmd/swag@v1.16.2
+
+      - name: Check Swagger docs are up to date
+        run: |
+          make swag-v1
+          git diff --exit-code docs/
+
+      - name: Run pre-commit quality gates
+        run: |
+          make pre-commit
+          git diff --exit-code
+
+      - name: Build
+        run: go build ./...

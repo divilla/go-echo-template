@@ -11,6 +11,7 @@ x-backend-app-environment: &x-backend-app-environment
   HTTP_MAX_BODY_BYTES: "1048576"
   LOG_LEVEL: "info"
   PG_CONN: "postgres://postgres:postgres@db:5432/todos?sslmode=disable"
+  SWAGGER_ENABLED: "false"
 
 services:
   db:

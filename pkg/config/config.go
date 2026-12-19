@@ -16,6 +16,7 @@ type Config struct {
 	LogLevel                   string `json:"log_level" yaml:"log_level" env:"LOG_LEVEL" env-default:"info" env-description:"Log level"`
 	HTTPMaxBodyBytes           int64  `json:"http_max_body_bytes" yaml:"http_max_body_bytes" env:"HTTP_MAX_BODY_BYTES" env-default:"1048576" env-description:"Maximum HTTP request body size in bytes"`
 	HTTPGracefulTimeoutSeconds int    `json:"http_graceful_timeout_seconds" yaml:"http_graceful_timeout_seconds" env:"HTTP_GRACEFUL_TIMEOUT_SECONDS" env-default:"10" env-description:"Graceful HTTP shutdown timeout in seconds"`
+	SwaggerEnabled             bool   `json:"swagger_enabled" yaml:"swagger_enabled" env:"SWAGGER_ENABLED" env-default:"false" env-description:"Enable Swagger UI endpoints"`
 }
 
 func New(log *zerolog.Logger, filename string) *Config {
