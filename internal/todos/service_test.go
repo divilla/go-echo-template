@@ -37,7 +37,7 @@ func TestServiceGetTodo(t *testing.T) {
 	repo := &fakeTodoRepository{}
 	service := NewService(repo)
 
-	got, err := service.GetTodo(t.Context(), &models.TodoIDRequest{ID: testTodoID})
+	got, err := service.GetTodo(t.Context(), models.TodoIDRequest{ID: testTodoID})
 
 	require.NoError(t, err)
 	assert.Equal(t, testTodoID, repo.gotID)
@@ -49,7 +49,7 @@ func TestServiceCreateTodoNormalizesAndDelegates(t *testing.T) {
 
 	repo := &fakeTodoRepository{}
 	service := NewService(repo)
-	req := &models.TodoCreateRequest{
+	req := models.TodoCreateRequest{
 		Title:       "  Buy milk  ",
 		Description: "  2 liters  ",
 		Completed:   true,
@@ -58,6 +58,8 @@ func TestServiceCreateTodoNormalizesAndDelegates(t *testing.T) {
 	created, err := service.CreateTodo(t.Context(), req)
 
 	require.NoError(t, err)
+	assert.Equal(t, "  Buy milk  ", req.Title)
+	assert.Equal(t, "  2 liters  ", req.Description)
 	assert.Equal(t, models.TodoCreateRequest{
 		Title:       "Buy milk",
 		Description: "2 liters",
@@ -76,7 +78,7 @@ func TestServiceUpdateTodoNormalizesAndDelegates(t *testing.T) {
 
 	repo := &fakeTodoRepository{}
 	service := NewService(repo)
-	req := &models.TodoUpdateRequest{
+	req := models.TodoUpdateRequest{
 		ID:          testTodoID,
 		Title:       "  Buy oat milk  ",
 		Description: "  unsweetened  ",
@@ -86,6 +88,8 @@ func TestServiceUpdateTodoNormalizesAndDelegates(t *testing.T) {
 	updated, err := service.UpdateTodo(t.Context(), req)
 
 	require.NoError(t, err)
+	assert.Equal(t, "  Buy oat milk  ", req.Title)
+	assert.Equal(t, "  unsweetened  ", req.Description)
 	assert.Equal(t, models.TodoUpdateRequest{
 		ID:          testTodoID,
 		Title:       "Buy oat milk",
@@ -106,7 +110,7 @@ func TestServiceDeleteTodo(t *testing.T) {
 	repo := &fakeTodoRepository{}
 	service := NewService(repo)
 
-	err := service.DeleteTodo(t.Context(), &models.TodoIDRequest{ID: testTodoID})
+	err := service.DeleteTodo(t.Context(), models.TodoIDRequest{ID: testTodoID})
 
 	require.NoError(t, err)
 	assert.Equal(t, testTodoID, repo.deletedID)
@@ -131,7 +135,7 @@ func TestServiceRejectsBlankTitle(t *testing.T) {
 			repo := &fakeTodoRepository{}
 			service := NewService(repo)
 
-			_, err := service.CreateTodo(t.Context(), &models.TodoCreateRequest{
+			_, err := service.CreateTodo(t.Context(), models.TodoCreateRequest{
 				Title:       tc.title,
 				Description: "desc",
 			})
@@ -145,7 +149,7 @@ func TestServiceRejectsBlankTitle(t *testing.T) {
 			repo := &fakeTodoRepository{}
 			service := NewService(repo)
 
-			_, err := service.UpdateTodo(t.Context(), &models.TodoUpdateRequest{
+			_, err := service.UpdateTodo(t.Context(), models.TodoUpdateRequest{
 				ID:          testTodoID,
 				Title:       tc.title,
 				Description: "desc",
@@ -177,7 +181,7 @@ func TestServicePropagatesRepositoryErrors(t *testing.T) {
 			name: "get",
 			errs: []error{errs.ErrNotFound, errDBFailure},
 			call: func(ctx context.Context, s *Service) error {
-				_, err := s.GetTodo(ctx, &models.TodoIDRequest{ID: testTodoID})
+				_, err := s.GetTodo(ctx, models.TodoIDRequest{ID: testTodoID})
 
 				return err
 			},
@@ -186,7 +190,7 @@ func TestServicePropagatesRepositoryErrors(t *testing.T) {
 			name: "create",
 			errs: []error{errDBFailure},
 			call: func(ctx context.Context, s *Service) error {
-				_, err := s.CreateTodo(ctx, &models.TodoCreateRequest{Title: "Title"})
+				_, err := s.CreateTodo(ctx, models.TodoCreateRequest{Title: "Title"})
 
 				return err
 			},
@@ -195,7 +199,7 @@ func TestServicePropagatesRepositoryErrors(t *testing.T) {
 			name: "update",
 			errs: []error{errs.ErrNotFound, errDBFailure},
 			call: func(ctx context.Context, s *Service) error {
-				_, err := s.UpdateTodo(ctx, &models.TodoUpdateRequest{ID: testTodoID, Title: "Title"})
+				_, err := s.UpdateTodo(ctx, models.TodoUpdateRequest{ID: testTodoID, Title: "Title"})
 
 				return err
 			},
@@ -204,7 +208,7 @@ func TestServicePropagatesRepositoryErrors(t *testing.T) {
 			name: "delete",
 			errs: []error{errs.ErrNotFound, errDBFailure},
 			call: func(ctx context.Context, s *Service) error {
-				return s.DeleteTodo(ctx, &models.TodoIDRequest{ID: testTodoID})
+				return s.DeleteTodo(ctx, models.TodoIDRequest{ID: testTodoID})
 			},
 		},
 	}
@@ -263,9 +267,9 @@ func (r *fakeTodoRepository) Get(_ context.Context, id int64) (models.Todo, erro
 	return models.Todo{ID: id, Title: "Todo"}, nil
 }
 
-func (r *fakeTodoRepository) Create(_ context.Context, req *models.TodoCreateRequest) (models.Todo, error) {
+func (r *fakeTodoRepository) Create(_ context.Context, req models.TodoCreateRequest) (models.Todo, error) {
 	r.calls++
-	r.createdReq = *req
+	r.createdReq = req
 
 	if r.err != nil {
 		return models.Todo{}, r.err
@@ -279,9 +283,9 @@ func (r *fakeTodoRepository) Create(_ context.Context, req *models.TodoCreateReq
 	}, nil
 }
 
-func (r *fakeTodoRepository) Update(_ context.Context, req *models.TodoUpdateRequest) (models.Todo, error) {
+func (r *fakeTodoRepository) Update(_ context.Context, req models.TodoUpdateRequest) (models.Todo, error) {
 	r.calls++
-	r.updatedReq = *req
+	r.updatedReq = req
 
 	if r.err != nil {
 		return models.Todo{}, r.err

@@ -18,8 +18,8 @@ type (
 	Repository interface {
 		List(ctx context.Context) ([]models.Todo, error)
 		Get(ctx context.Context, id int64) (models.Todo, error)
-		Create(ctx context.Context, req *models.TodoCreateRequest) (models.Todo, error)
-		Update(ctx context.Context, req *models.TodoUpdateRequest) (models.Todo, error)
+		Create(ctx context.Context, req models.TodoCreateRequest) (models.Todo, error)
+		Update(ctx context.Context, req models.TodoUpdateRequest) (models.Todo, error)
 		Delete(ctx context.Context, id int64) error
 	}
 )
@@ -37,12 +37,12 @@ func (s *Service) ListTodos(ctx context.Context) ([]models.Todo, error) {
 }
 
 // GetTodo returns a todo by id.
-func (s *Service) GetTodo(ctx context.Context, req *models.TodoIDRequest) (models.Todo, error) {
+func (s *Service) GetTodo(ctx context.Context, req models.TodoIDRequest) (models.Todo, error) {
 	return s.repo.Get(ctx, req.ID)
 }
 
 // CreateTodo normalizes, validates, and creates a new todo.
-func (s *Service) CreateTodo(ctx context.Context, req *models.TodoCreateRequest) (models.Todo, error) {
+func (s *Service) CreateTodo(ctx context.Context, req models.TodoCreateRequest) (models.Todo, error) {
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
 		return models.Todo{}, errs.NewValidation("title cannot be empty")
@@ -54,7 +54,7 @@ func (s *Service) CreateTodo(ctx context.Context, req *models.TodoCreateRequest)
 }
 
 // UpdateTodo normalizes, validates, and updates an existing todo.
-func (s *Service) UpdateTodo(ctx context.Context, req *models.TodoUpdateRequest) (models.Todo, error) {
+func (s *Service) UpdateTodo(ctx context.Context, req models.TodoUpdateRequest) (models.Todo, error) {
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
 		return models.Todo{}, errs.NewValidation("title cannot be empty")
@@ -66,6 +66,6 @@ func (s *Service) UpdateTodo(ctx context.Context, req *models.TodoUpdateRequest)
 }
 
 // DeleteTodo deletes a todo by id.
-func (s *Service) DeleteTodo(ctx context.Context, req *models.TodoIDRequest) error {
+func (s *Service) DeleteTodo(ctx context.Context, req models.TodoIDRequest) error {
 	return s.repo.Delete(ctx, req.ID)
 }

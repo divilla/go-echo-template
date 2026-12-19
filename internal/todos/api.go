@@ -69,7 +69,7 @@ func (a *API) getTodo(c *echo.Context) error {
 		return err
 	}
 
-	res, err := a.s.GetTodo(c.Request().Context(), &req)
+	res, err := a.s.GetTodo(c.Request().Context(), req)
 	if err != nil {
 		return httpx.HTTPError(err)
 	}
@@ -96,7 +96,7 @@ func (a *API) createTodo(c *echo.Context) error {
 		return err
 	}
 
-	res, err := a.s.CreateTodo(c.Request().Context(), &req)
+	res, err := a.s.CreateTodo(c.Request().Context(), req)
 	if err != nil {
 		return httpx.HTTPError(err)
 	}
@@ -124,7 +124,7 @@ func (a *API) updateTodo(c *echo.Context) error {
 		return err
 	}
 
-	res, err := a.s.UpdateTodo(c.Request().Context(), &req)
+	res, err := a.s.UpdateTodo(c.Request().Context(), req)
 	if err != nil {
 		return httpx.HTTPError(err)
 	}
@@ -152,7 +152,7 @@ func (a *API) deleteTodo(c *echo.Context) error {
 		return err
 	}
 
-	if err := a.s.DeleteTodo(c.Request().Context(), &req); err != nil {
+	if err := a.s.DeleteTodo(c.Request().Context(), req); err != nil {
 		return httpx.HTTPError(err)
 	}
 
