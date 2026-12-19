@@ -78,7 +78,7 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 	dbCtx, cancel := context.WithTimeout(shutdownCtx, dbConnectTimeout)
 	defer cancel()
 
-	pool, err := db.Pool(dbCtx, cfg.PGConn)
+	pool, err := db.Pool(dbCtx, newDBPoolConfig(cfg))
 	if err != nil {
 		return err
 	}
@@ -99,6 +99,16 @@ func run(log *zerolog.Logger, cfg *config.Config) error {
 	}
 
 	return nil
+}
+
+func newDBPoolConfig(cfg *config.Config) db.PoolConfig {
+	return db.PoolConfig{
+		ConnString:      cfg.PGConn,
+		MaxConns:        cfg.PGMaxConns,
+		MinConns:        cfg.PGMinConns,
+		MaxConnLifetime: time.Duration(cfg.PGMaxConnLifetimeSeconds) * time.Second,
+		MaxConnIdleTime: time.Duration(cfg.PGMaxConnIdleSeconds) * time.Second,
+	}
 }
 
 func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo.Echo, error) {

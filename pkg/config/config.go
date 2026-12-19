@@ -12,6 +12,10 @@ import (
 
 type Config struct {
 	PGConn                     string `json:"-" yaml:"pg_conn" env:"PG_CONN" env-description:"PostgreSQL connection string"`
+	PGMaxConns                 int32  `json:"pg_max_conns" yaml:"pg_max_conns" env:"PG_MAX_CONNS" env-default:"10" env-description:"Maximum PostgreSQL pool connections"`
+	PGMinConns                 int32  `json:"pg_min_conns" yaml:"pg_min_conns" env:"PG_MIN_CONNS" env-default:"0" env-description:"Minimum PostgreSQL pool connections"`
+	PGMaxConnLifetimeSeconds   int    `json:"pg_max_conn_lifetime_seconds" yaml:"pg_max_conn_lifetime_seconds" env:"PG_MAX_CONN_LIFETIME_SECONDS" env-default:"3600" env-description:"Maximum PostgreSQL connection lifetime in seconds"`
+	PGMaxConnIdleSeconds       int    `json:"pg_max_conn_idle_seconds" yaml:"pg_max_conn_idle_seconds" env:"PG_MAX_CONN_IDLE_SECONDS" env-default:"1800" env-description:"Maximum PostgreSQL connection idle time in seconds"`
 	AppPort                    string `json:"app_port" yaml:"app_port" env:"APP_PORT" env-default:"8080" env-description:"Server port"`
 	AppHost                    string `json:"app_host" yaml:"app_host" env:"APP_HOST" env-default:"localhost" env-description:"Server hostname"`
 	LogLevel                   string `json:"log_level" yaml:"log_level" env:"LOG_LEVEL" env-default:"info" env-description:"Log level"`

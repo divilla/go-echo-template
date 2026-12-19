@@ -13,6 +13,7 @@ import (
 
 	"github.com/divilla/go-echo-template/internal/models"
 	"github.com/divilla/go-echo-template/pkg/config"
+	"github.com/divilla/go-echo-template/pkg/db"
 	"github.com/divilla/go-echo-template/pkg/httpx"
 	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog"
@@ -23,10 +24,35 @@ import (
 const (
 	testBodyLimitBytes int64 = 16
 	testGracefulSec    int   = 15
+	testPGMaxConns     int32 = 12
+	testPGMinConns     int32 = 2
+	testPGLifeSec      int   = 1800
+	testPGIdleSec      int   = 600
 	testRequestTimeout       = 20 * time.Millisecond
 )
 
 var errUnexpectedBoom = errors.New("unexpected boom")
+
+func TestNewDBPoolConfig(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{
+		PGConn:                   "postgres://postgres@localhost:5432/todos",
+		PGMaxConns:               testPGMaxConns,
+		PGMinConns:               testPGMinConns,
+		PGMaxConnLifetimeSeconds: testPGLifeSec,
+		PGMaxConnIdleSeconds:     testPGIdleSec,
+	}
+
+	got := newDBPoolConfig(cfg)
+	assert.Equal(t, db.PoolConfig{
+		ConnString:      cfg.PGConn,
+		MaxConns:        testPGMaxConns,
+		MinConns:        testPGMinConns,
+		MaxConnLifetime: time.Duration(testPGLifeSec) * time.Second,
+		MaxConnIdleTime: time.Duration(testPGIdleSec) * time.Second,
+	}, got)
+}
 
 func TestNewStartConfig(t *testing.T) {
 	t.Parallel()

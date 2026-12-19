@@ -20,5 +20,17 @@ log_level: info
 # sslmode: disable | allow | prefer | require | verify-ca | verify-full
 pg_conn:
 
+# Maximum PostgreSQL connection pool size
+pg_max_conns: 10
+
+# Maximum PostgreSQL connection idle time in seconds (1800 = 30m)
+pg_max_conn_idle_seconds: 1800
+
+# Maximum PostgreSQL connection lifetime in seconds (3600 = 1h)
+pg_max_conn_lifetime_seconds: 3600
+
+# Minimum PostgreSQL connection pool size
+pg_min_conns: 0
+
 # Enable Swagger UI endpoints (/swagger/*)
 swagger_enabled: false

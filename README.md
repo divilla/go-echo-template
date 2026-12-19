@@ -90,6 +90,10 @@ Configuration values are resolved from highest to lowest priority:
 | `http_max_body_bytes` | `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size in bytes (1 MiB) |
 | `log_level` | `LOG_LEVEL` | `info` | Application log level |
 | `pg_conn` | `PG_CONN` | *(none)* | PostgreSQL connection string (omitted from JSON/config debug logs) |
+| `pg_max_conns` | `PG_MAX_CONNS` | `10` | Maximum PostgreSQL connection pool size |
+| `pg_max_conn_idle_seconds` | `PG_MAX_CONN_IDLE_SECONDS` | `1800` | Maximum PostgreSQL connection idle time in seconds |
+| `pg_max_conn_lifetime_seconds` | `PG_MAX_CONN_LIFETIME_SECONDS` | `3600` | Maximum PostgreSQL connection lifetime in seconds |
+| `pg_min_conns` | `PG_MIN_CONNS` | `0` | Minimum PostgreSQL connection pool size |
 | `swagger_enabled` | `SWAGGER_ENABLED` | `false` | Enable Swagger UI endpoints (`/swagger/*`) |
 
 ### Log Levels
