@@ -4,7 +4,6 @@ x-db-environment: &x-db-environment
   POSTGRES_PASSWORD: "postgres"
 
 x-backend-app-environment: &x-backend-app-environment
-  GOMAXPROCS: "1"
   APP_HOST: "0.0.0.0"
   APP_PORT: "8080"
   HTTP_GRACEFUL_TIMEOUT_SECONDS: "10"
@@ -43,14 +42,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: "1.00"
-          memory: "2G"
-        reservations:
-          cpus: "0.60"
-          memory: "1G"
     networks:
       app_network:
         aliases:

@@ -31,6 +31,8 @@ make compose-down          # stop containers
 make docker-rm-volume      # stop containers and remove Docker Compose volumes
 ```
 
+When starting the full stack on a fresh volume with `make compose-up-all`, run `make db-migrate-up` (and optionally `make db-seed`) before calling `/api/v1/todos/*` endpoints.
+
 ## Endpoints
 
 | Endpoint | Method | Description |
