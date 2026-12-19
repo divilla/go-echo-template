@@ -1,12 +1,12 @@
-package app
+package httpx
 
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"reflect"
 	"strings"
 
+	"github.com/divilla/go-echo-template/pkg/errs"
 	"github.com/go-playground/locales/en"
 	ut "github.com/go-playground/universal-translator"
 	"github.com/go-playground/validator/v10"
@@ -23,24 +23,7 @@ type CustomValidator struct {
 	trans     ut.Translator
 }
 
-type ValidationError struct {
-	Fields map[string]string
-	err    error
-}
-
-func (e *ValidationError) Error() string {
-	return "validation errors"
-}
-
-func (e *ValidationError) StatusCode() int {
-	return http.StatusBadRequest
-}
-
-func (e *ValidationError) Unwrap() error {
-	return e.err
-}
-
-func newValidator() (*CustomValidator, error) {
+func NewValidator() (*CustomValidator, error) {
 	v := validator.New(validator.WithRequiredStructEnabled())
 	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
 		name := strings.SplitN(fld.Tag.Get("json"), ",", jsonTagParts)[0]
@@ -76,15 +59,12 @@ func (cv *CustomValidator) Validate(i any) error {
 	}
 
 	if validationErrs, ok := errors.AsType[validator.ValidationErrors](err); ok {
-		fields := make(map[string]string, len(validationErrs))
+		e := errs.NewValidationErrors(err)
 		for _, fe := range validationErrs {
-			fields[fieldPath(fe)] = fe.Translate(cv.trans)
+			e.Add(fieldPath(fe), fe.Translate(cv.trans))
 		}
 
-		return &ValidationError{
-			Fields: fields,
-			err:    err,
-		}
+		return e
 	}
 
 	return echo.ErrInternalServerError.Wrap(err)

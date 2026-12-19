@@ -13,10 +13,10 @@ import (
 	"time"
 
 	_ "github.com/divilla/go-echo-template/docs" // Register generated Swagger docs.
-	"github.com/divilla/go-echo-template/internal/models"
 	"github.com/divilla/go-echo-template/internal/todos"
 	"github.com/divilla/go-echo-template/pkg/config"
 	"github.com/divilla/go-echo-template/pkg/db"
+	"github.com/divilla/go-echo-template/pkg/errs"
 	"github.com/divilla/go-echo-template/pkg/httpx"
 	"github.com/divilla/go-echo-template/pkg/logger"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -112,7 +112,7 @@ func newDBPoolConfig(cfg *config.Config) db.PoolConfig {
 }
 
 func newEcho(log *zerolog.Logger, pool *pgxpool.Pool, cfg *config.Config) (*echo.Echo, error) {
-	v, err := newValidator()
+	v, err := httpx.NewValidator()
 	if err != nil {
 		return nil, err
 	}
@@ -386,12 +386,14 @@ func statusMessage(code int) string {
 	return http.StatusText(code)
 }
 
-func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
-	if ve, ok := errors.AsType[*ValidationError](err); ok {
-		return ve.StatusCode(), models.ErrorResponse{
-			Message: ve.Error(),
-			Errors:  ve.Fields,
+func resolveHTTPError(err error) (code int, resp errs.ErrorResponse) {
+	if ve, ok := errors.AsType[*errs.ErrorResponse](err); ok && isValidHTTPErrorStatus(ve.StatusCode()) {
+		code = ve.StatusCode()
+		if code >= http.StatusInternalServerError {
+			return code, errs.ErrorResponse{Message: statusMessage(code)}
 		}
+
+		return code, *ve
 	}
 
 	code = http.StatusInternalServerError
@@ -416,5 +418,5 @@ func resolveHTTPError(err error) (code int, resp models.ErrorResponse) {
 		}
 	}
 
-	return code, models.ErrorResponse{Message: message}
+	return code, errs.ErrorResponse{Message: message}
 }

@@ -43,24 +43,36 @@ func (s *Service) GetTodo(ctx context.Context, req models.TodoIDRequest) (models
 
 // CreateTodo normalizes, validates, and creates a new todo.
 func (s *Service) CreateTodo(ctx context.Context, req models.TodoCreateRequest) (models.Todo, error) {
+	e := errs.NewValidationErrors()
+
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		return models.Todo{}, errs.NewValidation("title cannot be empty")
+		e.Add("title", "title cannot be empty")
 	}
 
 	req.Description = strings.TrimSpace(req.Description)
+
+	if e.HasErrors() {
+		return models.Todo{}, e
+	}
 
 	return s.repo.Create(ctx, req)
 }
 
 // UpdateTodo normalizes, validates, and updates an existing todo.
 func (s *Service) UpdateTodo(ctx context.Context, req models.TodoUpdateRequest) (models.Todo, error) {
+	e := errs.NewValidationErrors()
+
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		return models.Todo{}, errs.NewValidation("title cannot be empty")
+		e.Add("title", "title cannot be empty")
 	}
 
 	req.Description = strings.TrimSpace(req.Description)
+
+	if e.HasErrors() {
+		return models.Todo{}, e
+	}
 
 	return s.repo.Update(ctx, req)
 }

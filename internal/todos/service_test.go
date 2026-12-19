@@ -3,6 +3,7 @@ package todos
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/divilla/go-echo-template/internal/models"
@@ -230,8 +231,14 @@ func TestServicePropagatesRepositoryErrors(t *testing.T) {
 
 func assertBlankTitleError(t *testing.T, err error, repo *fakeTodoRepository) {
 	t.Helper()
-	require.ErrorIs(t, err, errs.ErrValidation)
-	assert.EqualError(t, err, "validation error: title cannot be empty")
+
+	ve, ok := errors.AsType[*errs.ErrorResponse](err)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusBadRequest, ve.StatusCode())
+	assert.EqualError(t, ve, "validation errors")
+	assert.Equal(t, []errs.FieldError{
+		{Field: "title", Message: "title cannot be empty"},
+	}, ve.Errors)
 	assert.Zero(t, repo.calls)
 }
 

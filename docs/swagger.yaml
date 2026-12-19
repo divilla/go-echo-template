@@ -1,13 +1,22 @@
 basePath: /api/v1
 definitions:
-  models.ErrorResponse:
+  errs.ErrorResponse:
     properties:
       errors:
-        additionalProperties:
-          type: string
-        type: object
+        items:
+          $ref: '#/definitions/errs.FieldError'
+        type: array
       message:
-        example: 'validation error: title cannot be empty'
+        example: validation errors
+        type: string
+    type: object
+  errs.FieldError:
+    properties:
+      field:
+        example: title
+        type: string
+      message:
+        example: title is a required field
         type: string
     type: object
   models.Todo:
@@ -111,11 +120,11 @@ paths:
         "400":
           description: Invalid request payload or validation error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
       summary: Create todo
       tags:
       - todos
@@ -140,15 +149,15 @@ paths:
         "400":
           description: Invalid request payload or validation error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "404":
           description: Todo not found
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
       summary: Delete todo
       tags:
       - todos
@@ -175,15 +184,15 @@ paths:
         "400":
           description: Invalid request payload or validation error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "404":
           description: Todo not found
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
       summary: Get todo
       tags:
       - todos
@@ -203,7 +212,7 @@ paths:
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
       summary: List todos
       tags:
       - todos
@@ -230,15 +239,15 @@ paths:
         "400":
           description: Invalid request payload or validation error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "404":
           description: Todo not found
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
         "500":
           description: Internal server error
           schema:
-            $ref: '#/definitions/models.ErrorResponse'
+            $ref: '#/definitions/errs.ErrorResponse'
       summary: Update todo
       tags:
       - todos

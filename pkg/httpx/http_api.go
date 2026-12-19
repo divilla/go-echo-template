@@ -3,7 +3,6 @@ package httpx
 import (
 	"context"
 	"errors"
-	"net/http"
 
 	"github.com/divilla/go-echo-template/pkg/errs"
 	"github.com/labstack/echo/v5"
@@ -33,8 +32,8 @@ func HTTPError(err error) error {
 		return nil
 	}
 
-	if errors.Is(err, errs.ErrValidation) {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error()).Wrap(err)
+	if ve, ok := errors.AsType[*errs.ErrorResponse](err); ok && ve != nil {
+		return err
 	}
 
 	if errors.Is(err, errs.ErrNotFound) {

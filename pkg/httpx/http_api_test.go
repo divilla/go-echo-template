@@ -105,18 +105,21 @@ func TestHTTPError(t *testing.T) {
 		require.NoError(t, httpx.HTTPError(nil))
 	})
 
-	t.Run("maps validation error to 400 with message", func(t *testing.T) {
+	t.Run("passes through ErrorResponse unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		src := errs.NewValidation("title cannot be empty")
+		src := errs.NewValidationErrors()
+		src.Add("title", "title cannot be empty")
+
 		err := httpx.HTTPError(src)
 
-		require.ErrorIs(t, err, errs.ErrValidation)
-
-		he, ok := errors.AsType[*echo.HTTPError](err)
+		ve, ok := errors.AsType[*errs.ErrorResponse](err)
 		require.True(t, ok)
-		assert.Equal(t, http.StatusBadRequest, he.Code)
-		assert.Equal(t, "validation error: title cannot be empty", he.Message)
+		assert.Same(t, src, ve)
+		assert.Equal(t, http.StatusBadRequest, echo.StatusCode(err))
+		assert.Equal(t, []errs.FieldError{
+			{Field: "title", Message: "title cannot be empty"},
+		}, ve.Errors)
 	})
 
 	t.Run("maps not found error to 404", func(t *testing.T) {

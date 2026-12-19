@@ -14,6 +14,7 @@ import (
 	"github.com/divilla/go-echo-template/internal/models"
 	"github.com/divilla/go-echo-template/pkg/config"
 	"github.com/divilla/go-echo-template/pkg/db"
+	"github.com/divilla/go-echo-template/pkg/errs"
 	"github.com/divilla/go-echo-template/pkg/httpx"
 	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog"
@@ -239,6 +240,12 @@ func TestResolveHTTPErrorEdgeCases(t *testing.T) {
 			wantBody: `{"message":"Internal Server Error"}`,
 		},
 		{
+			name:     "zero status code on ErrorResponse falls back to 500",
+			err:      &errs.ErrorResponse{Message: "zero code detail"},
+			wantCode: http.StatusInternalServerError,
+			wantBody: `{"message":"Internal Server Error"}`,
+		},
+		{
 			name:     "4xx custom message is preserved",
 			err:      echo.NewHTTPError(http.StatusBadRequest, "custom bad request"),
 			wantCode: http.StatusBadRequest,
@@ -270,7 +277,7 @@ func TestResolveHTTPErrorEdgeCases(t *testing.T) {
 func TestCustomValidator(t *testing.T) {
 	t.Parallel()
 
-	v, err := newValidator()
+	v, err := httpx.NewValidator()
 	require.NoError(t, err)
 
 	t.Run("accepts valid struct", func(t *testing.T) {
@@ -286,14 +293,14 @@ func TestCustomValidator(t *testing.T) {
 		err := v.Validate(&models.TodoUpdateRequest{ID: -1})
 		require.Error(t, err)
 
-		ve, ok := errors.AsType[*ValidationError](err)
+		ve, ok := errors.AsType[*errs.ErrorResponse](err)
 		require.True(t, ok)
 		assert.Equal(t, http.StatusBadRequest, ve.StatusCode())
 		assert.Equal(t, "validation errors", ve.Error())
-		assert.Equal(t, map[string]string{
-			"id":    "id must be 1 or greater",
-			"title": "title is a required field",
-		}, ve.Fields)
+		assert.Equal(t, []errs.FieldError{
+			{Field: "id", Message: "id must be 1 or greater"},
+			{Field: "title", Message: "title is a required field"},
+		}, ve.Errors)
 	})
 
 	t.Run("returns internal server error for non-struct input", func(t *testing.T) {
@@ -317,7 +324,7 @@ func TestCustomValidatorNestedJSONResponse(t *testing.T) {
 		Address address `json:"address" validate:"required"`
 	}
 
-	v, err := newValidator()
+	v, err := httpx.NewValidator()
 	require.NoError(t, err)
 
 	log := zerolog.Nop()
@@ -337,9 +344,9 @@ func TestCustomValidatorNestedJSONResponse(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.JSONEq(t, `{
 		"message": "validation errors",
-		"errors": {
-			"address.city": "city is a required field"
-		}
+		"errors": [
+			{"field": "address.city", "message": "city is a required field"}
+		]
 	}`, rec.Body.String())
 }
 
