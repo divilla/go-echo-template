@@ -62,15 +62,32 @@ test: ### run test
 .PHONY: test
 
 cover: test ### verify 100% unit test coverage for module services
-	@go tool cover -func=coverage.txt | awk '\
+	@set -e; \
+	expected=$$(find internal -mindepth 2 -maxdepth 2 -type f -name 'service*.go' ! -name '*_test.go' ! -path 'internal/app/*' ! -path 'internal/models/*' | sort); \
+	test -n "$$expected" || { echo "No module service files found under internal/" >&2; exit 1; }; \
+	go tool cover -func=coverage.txt | EXPECTED_SERVICES="$$expected" awk '\
+		BEGIN { \
+			n = split(ENVIRON["EXPECTED_SERVICES"], list, "\n"); \
+			for (i = 1; i <= n; i++) { \
+				if (list[i] != "") { wanted[list[i]] = 1 } \
+			} \
+		} \
 		/\/internal\/(app|models)\// { next } \
 		/\/internal\/[^/]+\/service[^/]*\.go:/ { \
-			found = 1; \
+			file = $$1; \
+			sub(/:[0-9]+:$$/, "", file); \
+			sub(/^.*\/internal\//, "internal/", file); \
+			seen[file] = 1; \
 			print; \
 			if ($$NF != "100.0%") { fail = 1 } \
 		} \
 		END { \
-			if (!found) { print "No module service files found in coverage.txt" > "/dev/stderr"; exit 1 } \
+			for (file in wanted) { \
+				if (!seen[file]) { \
+					print "Missing test coverage for " file > "/dev/stderr"; \
+					fail = 1; \
+				} \
+			} \
 			if (fail) { print "Service coverage must be 100.0%" > "/dev/stderr"; exit 1 } \
 		}'
 .PHONY: cover
