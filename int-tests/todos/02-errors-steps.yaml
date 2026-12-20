@@ -1,0 +1,154 @@
+# Reference error-contract suite for internal/todos/.
+# Covers malformed JSON binding, structural validation (validator/v10),
+# semantic validation (service layer), and not-found responses (errs.ErrNotFound).
+app: apihydra
+kind: steps
+metadata:
+  name: todos-error-contracts
+  description: Verify 400 malformed/validation errors and 404 not-found responses on /api/v1/todos/*.
+  labels: [int-tests, todos, errors]
+spec:
+  steps:
+    # Malformed JSON request bodies
+    - request:
+        method: POST
+        path: /get
+        body: '{'
+      response:
+        expected_status: 400
+        expected_types:
+          .messages: [array]
+
+    - request:
+        method: POST
+        path: /create
+        body: '{'
+      response:
+        expected_status: 400
+        expected_types:
+          .messages: [array]
+
+    - request:
+        method: POST
+        path: /update
+        body: '{'
+      response:
+        expected_status: 400
+        expected_types:
+          .messages: [array]
+
+    - request:
+        method: POST
+        path: /delete
+        body: '{'
+      response:
+        expected_status: 400
+        expected_types:
+          .messages: [array]
+
+    # Structural validation errors (httpx.BindValidate + validator/v10)
+    - request:
+        method: POST
+        path: /get
+        body: '{}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.id: [array]
+        expected_body: '{"fields":{"id":["id is a required field"]}}'
+
+    - request:
+        method: POST
+        path: /get
+        body: '{"id":-1}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.id: [array]
+        expected_body: '{"fields":{"id":["id must be 1 or greater"]}}'
+
+    - request:
+        method: POST
+        path: /create
+        body: '{}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.title: [array]
+        expected_body: '{"fields":{"title":["title is a required field"]}}'
+
+    - request:
+        method: POST
+        path: /update
+        body: '{"id":-1}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.id: [array]
+          .fields.title: [array]
+        expected_body: '{"fields":{"id":["id must be 1 or greater"],"title":["title is a required field"]}}'
+
+    - request:
+        method: POST
+        path: /delete
+        body: '{}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.id: [array]
+        expected_body: '{"fields":{"id":["id is a required field"]}}'
+
+    # Semantic validation errors (service layer rejects whitespace-only titles)
+    - request:
+        method: POST
+        path: /create
+        body: '{"title":"   ","description":"blank title"}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.title: [array]
+        expected_body: '{"fields":{"title":["title cannot be empty"]}}'
+
+    - vars:
+        # Numeric-looking vars must be quoted so YAML decodes them as strings.
+        todo_err_missing_id: "999999999"
+      request:
+        method: POST
+        path: /update
+        body: '{"id":$todo_err_missing_id,"title":"   ","description":"blank title"}'
+      response:
+        expected_status: 400
+        expected_types:
+          .fields.title: [array]
+        expected_body: '{"fields":{"title":["title cannot be empty"]}}'
+
+    # Not-found errors (errs.ErrNotFound -> 404)
+    - request:
+        method: POST
+        path: /get
+        body: '{"id":$todo_err_missing_id}'
+      response:
+        expected_status: 404
+        expected_types:
+          .messages: [array]
+        expected_body: '{"messages":["Not Found"]}'
+
+    - request:
+        method: POST
+        path: /update
+        body: '{"id":$todo_err_missing_id,"title":"Missing todo","description":"","completed":false}'
+      response:
+        expected_status: 404
+        expected_types:
+          .messages: [array]
+        expected_body: '{"messages":["Not Found"]}'
+
+    - request:
+        method: POST
+        path: /delete
+        body: '{"id":$todo_err_missing_id}'
+      response:
+        expected_status: 404
+        expected_types:
+          .messages: [array]
+        expected_body: '{"messages":["Not Found"]}'

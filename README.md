@@ -8,7 +8,8 @@ RPC-style HTTP API template built with Go, Echo v5, pgx/v5, and zerolog. See [AR
 
 - Go 1.26+
 - Docker & Docker Compose (for local PostgreSQL or full stack)
-- Dev tools (`make bin-deps` installs `golangci-lint`, `govulncheck`, `swag`, and `migrate`)
+- Dev tools (`make bin-deps` installs `golangci-lint`, `govulncheck`, `swag`, `migrate`, and `apih`)
+- `curl`, `jq`, and `git` (used by `apih` when running `make int-tests`)
 
 ### Local Setup
 
@@ -130,4 +131,34 @@ make compose-up        # start PostgreSQL
 make db-create         # optional if DB already exists
 make db-migrate-up     # apply schema migrations
 make db-seed           # optional demo data
+```
+
+## Integration Tests
+
+HTTP integration tests live in [`int-tests/`](int-tests/) and use [APIHydra (`apih`)](https://github.com/divilla/apihydra). The suite is organized by execution stage and mirrors `internal/<module>/`:
+
+```text
+int-tests/
+├── root.yaml                  # Stage 0: shared base_url, headers, timeout, retries, cookie policy
+├── health-steps.yaml          # Stage 0: /healthz, /readyz, and 404 JSON error probes
+└── todos/                     # Stage 1: reference module suite mirroring internal/todos/
+    ├── defaults.yaml          # Module defaults (base_path: /api/v1/todos, Content-Type, cookies)
+    ├── 01-crud-steps.yaml     # Self-contained create/get/list/update/delete + normalization lifecycle
+    └── 02-errors-steps.yaml   # Malformed JSON, validation (400), and not-found (404) contracts
+```
+
+With PostgreSQL running and migrations applied (`make compose-up && make db-migrate-up`), run:
+
+```bash
+make int-tests
+```
+
+`make int-tests` installs `apih` if missing, ensures the server is running and `/readyz` succeeds (reusing an already-running server, or building and starting `./cmd/server` temporarily and stopping it when done), and prints the `apih` output directly.
+
+To run a narrower selection or pass `apih` flags (such as serial mode `-p 0`):
+
+```bash
+make int-tests APIH_TARGET=int-tests/todos
+make int-tests APIH_TARGET=int-tests/todos/01-crud-steps.yaml:0-1
+make int-tests APIH_FLAGS="-p 0"
 ```

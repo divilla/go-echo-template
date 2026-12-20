@@ -58,39 +58,19 @@ linter-dotenv: ### check by dotenv linter
 .PHONY: linter-dotenv
 
 test: ### run test
-	go test -v -race -covermode atomic -coverprofile=coverage.txt ./internal/... ./pkg/...
+	go test -race -covermode atomic -coverprofile=coverage.txt ./internal/... ./pkg/...
 .PHONY: test
 
 cover: test ### verify 100% unit test coverage for module services
-	@set -e; \
-	expected=$$(find internal -mindepth 2 -maxdepth 2 -type f -name 'service*.go' ! -name '*_test.go' ! -path 'internal/app/*' ! -path 'internal/models/*' | sort); \
-	test -n "$$expected" || { echo "No module service files found under internal/" >&2; exit 1; }; \
-	go tool cover -func=coverage.txt | EXPECTED_SERVICES="$$expected" awk '\
-		BEGIN { \
-			n = split(ENVIRON["EXPECTED_SERVICES"], list, "\n"); \
-			for (i = 1; i <= n; i++) { \
-				if (list[i] != "") { wanted[list[i]] = 1 } \
-			} \
-		} \
-		/\/internal\/(app|models)\// { next } \
-		/\/internal\/[^/]+\/service[^/]*\.go:/ { \
-			file = $$1; \
-			sub(/:[0-9]+:$$/, "", file); \
-			sub(/^.*\/internal\//, "internal/", file); \
-			seen[file] = 1; \
-			print; \
-			if ($$NF != "100.0%") { fail = 1 } \
-		} \
-		END { \
-			for (file in wanted) { \
-				if (!seen[file]) { \
-					print "Missing test coverage for " file > "/dev/stderr"; \
-					fail = 1; \
-				} \
-			} \
-			if (fail) { print "Service coverage must be 100.0%" > "/dev/stderr"; exit 1 } \
-		}'
+	@./scripts/cover.sh coverage.txt
 .PHONY: cover
+
+APIH_FLAGS ?=
+APIH_TARGET ?= int-tests
+
+int-tests: ### run APIHydra integration tests (starts server if not running)
+	@./scripts/int-tests.sh $(APIH_FLAGS) $(APIH_TARGET)
+.PHONY: int-tests
 
 ifneq ($(PG_CONN),)
 export PG_CONN
@@ -164,6 +144,7 @@ bin-deps: ### install tools
 	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install github.com/swaggo/swag/cmd/swag@v1.16.2
 	go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+	go install github.com/divilla/apihydra/cmd/apih@latest
 .PHONY: bin-deps
 
 pre-commit: format linter-golangci test cover ### run mandatory quality gates

@@ -1,0 +1,14 @@
+# Module-level defaults for internal/todos/.
+# Inherits base_url, Accept header, timeout, and retries from ../root.yaml.
+# Mirror this directory structure (int-tests/<module>/) for every new business module.
+app: apihydra
+kind: defaults
+metadata:
+  name: todos-defaults
+  description: Shared HTTP defaults for /api/v1/todos RPC endpoints.
+  labels: [int-tests, todos]
+spec:
+  base_path: /api/v1/todos
+  headers:
+    Content-Type: application/json
+  disable_cookies: true

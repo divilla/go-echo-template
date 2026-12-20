@@ -1,0 +1,121 @@
+# Reference CRUD lifecycle scenario for internal/todos/.
+#
+# Conventions demonstrated here:
+# - Numbered filenames (01-*, 02-*) run serially in ascending order in default parallelism mode 1.
+# - Each scenario is self-contained: it creates its own record and deletes it before finishing,
+#   making the suite repeatable against both empty and seeded databases.
+# - APIHydra variables and captures share one run-wide write-once store; prefix names by
+#   module/scenario (todo_crud_*) to prevent collisions across files and sibling modules.
+# - Use $name for full JSON values and ${name} for text interpolated inside JSON strings.
+app: apihydra
+kind: steps
+metadata:
+  name: todos-crud-lifecycle
+  description: Create, read, list, update, and delete a todo while verifying input normalization.
+  labels: [int-tests, todos, crud]
+spec:
+  defaults:
+    timeout: 5
+  steps:
+    # Create a todo with surrounding whitespace to verify service-layer normalization.
+    - vars:
+        todo_crud_title_raw: "  APIHydra reference todo  "
+        todo_crud_title: "APIHydra reference todo"
+        todo_crud_desc_raw: "  Created by integration test  "
+        todo_crud_desc: "Created by integration test"
+      request:
+        method: POST
+        path: /create
+        body: |
+          {"title":"${todo_crud_title_raw}","description":"${todo_crud_desc_raw}","completed":false}
+      response:
+        expected_status: 201
+        expected_types:
+          .id: [int]
+          .title: [string]
+          .description: [string]
+          .completed: [boolean]
+          .created_at: [string]
+          .updated_at: [string]
+        expected_body: |
+          {"title":"${todo_crud_title}","description":"${todo_crud_desc}","completed":false}
+        capture:
+          todo_crud_id: .id
+          todo_crud_created_at: .created_at
+      # Set to true temporarily to stop here and print the full curl command and step JSON.
+      debug: false
+
+    # Read back the created record by captured ID.
+    - request:
+        method: POST
+        path: /get
+        body: '{"id":$todo_crud_id}'
+      response:
+        expected_status: 200
+        expected_types:
+          .id: [int]
+          .created_at: [string]
+          .updated_at: [string]
+        expected_body: |
+          {"id":$todo_crud_id,"title":"${todo_crud_title}","description":"${todo_crud_desc}","completed":false,"created_at":$todo_crud_created_at}
+
+    # Verify /list returns a non-empty array of todo objects (at least the created record exists).
+    - request:
+        method: POST
+        path: /list
+      response:
+        expected_status: 200
+        expected_types:
+          .: [array]
+          .[0].id: [int]
+          .[0].title: [string]
+          .[0].description: [string]
+          .[0].completed: [boolean]
+          .[0].created_at: [string]
+          .[0].updated_at: [string]
+
+    # Update the todo using ${name} string interpolation and whitespace normalization.
+    - vars:
+        todo_crud_update_tag: "updated"
+        todo_crud_updated_desc: "Updated by integration test"
+      request:
+        method: POST
+        path: /update
+        body: |
+          {"id":$todo_crud_id,"title":"  ${todo_crud_title} (${todo_crud_update_tag})  ","description":"  ${todo_crud_updated_desc}  ","completed":true}
+      response:
+        expected_status: 200
+        expected_types:
+          .id: [int]
+          .updated_at: [string]
+        expected_body: |
+          {"id":$todo_crud_id,"title":"${todo_crud_title} (${todo_crud_update_tag})","description":"${todo_crud_updated_desc}","completed":true,"created_at":$todo_crud_created_at}
+
+    # Re-fetch to verify the update persisted in PostgreSQL.
+    - request:
+        method: POST
+        path: /get
+        body: '{"id":$todo_crud_id}'
+      response:
+        expected_status: 200
+        expected_body: |
+          {"id":$todo_crud_id,"title":"${todo_crud_title} (${todo_crud_update_tag})","description":"${todo_crud_updated_desc}","completed":true,"created_at":$todo_crud_created_at}
+
+    # Clean up the created todo.
+    - request:
+        method: POST
+        path: /delete
+        body: '{"id":$todo_crud_id}'
+      response:
+        expected_status: 204
+
+    # Confirm the deleted record is no longer found.
+    - request:
+        method: POST
+        path: /get
+        body: '{"id":$todo_crud_id}'
+      response:
+        expected_status: 404
+        expected_types:
+          .messages: [array]
+        expected_body: '{"messages":["Not Found"]}'
