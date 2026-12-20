@@ -1,4 +1,4 @@
-# ARCHITECTURE.md — Backend Agent Specification
+# AGENTS.md — Backend Agent Specification
 
 > **MANDATORY SPECIFICATION FOR CODING AGENTS**
 > Read this entire document before creating, moving, or editing any file in this Go backend.
@@ -108,19 +108,15 @@ internal/<module>/        # Business module directly under internal/ (never inte
   └── adapter*.go         # Outbound external service adapter (adapts pkg/<client> or direct SDK to a port)
 pkg/                      # Domain-blind infrastructure wrappers, shared errors, reusable helpers
   ├── config/             # Environment + YAML config loader (cleanenv + godotenv)
-  ├── db/                 # PostgreSQL pgxpool configuration & initialization
-  ├── errs/               # Sentinel errors (ErrUnauthorized, ErrForbidden, ErrNotFound, ErrConflict, ErrNilRequest) & ErrorResponse constructors/WithCause
+  ├── db/                 # PostgreSQL pgxpool configuration & initialization (PoolConfig, ParseConfig, Pool)
+  ├── errs/               # Sentinels (ErrUnauthorized, ErrForbidden, ErrNotFound, ErrConflict, ErrNilRequest) & ErrorResponse
   ├── httpx/              # Echo CustomValidator, BindValidate[T], HTTPError, StatusClientClosedRequest (499)
   └── logger/             # zerolog setup
 docs/                     # Generated Swagger files (docs.go, swagger.json, swagger.yaml) — NEVER hand-edit
 db/migrations/            # golang-migrate SQL migrations (*.up.sql / *.down.sql)
 db/sql/                   # Manual SQL setup/seed scripts (create.sql, seed.sql)
-int-tests/                # APIHydra (`apih`) HTTP integration test suite
-  ├── root.yaml           # Stage 0: suite root defaults (base_url, Accept header, timeout, retries, cookies)
-  ├── health-steps.yaml   # Stage 0: health/readiness probes & shared setup (runs before Stage 1 modules)
-  └── <module>/           # Stage 1: per-module suite mirroring internal/<module>/ (canonical ref: int-tests/todos/)
-      ├── defaults.yaml   # Module defaults (base_path: /api/v1/<module>, Content-Type, disable_cookies)
-      └── *-steps.yaml    # Ordered scenario files (01-crud-steps.yaml, 02-errors-steps.yaml, ...)
+int-tests/                # APIHydra (`apih`) HTTP integration tests mirroring internal/<module>/ (ref: int-tests/todos/)
+scripts/                  # Helper scripts invoked by Makefile (cover.sh, int-tests.sh)
 config.yaml               # Local YAML config (gitignored; copy from config.yaml.defaults)
 config.yaml.defaults      # Reference YAML config documenting all keys & defaults (not loaded at runtime)
 .env.example              # Reference env config documenting all env vars (not loaded at runtime)
@@ -145,7 +141,12 @@ Include only the files a module actually needs (e.g., omit `repo.go` if a module
 - **Handler flow (strictly thin):**
   1. Bind & structurally validate via `httpx.BindValidate(c, &req)` (backed by `httpx.CustomValidator` + struct `validate` tags).
   2. Call `a.s.<Method>(c.Request().Context(), ...)` (always propagate request context).
-  3. On error, return `httpx.HTTPError(err)` (`*errs.ErrorResponse`→its status code, `errs.ErrUnauthorized`→`401`, `errs.ErrForbidden`→`403`, `errs.ErrNotFound`→`404`, `errs.ErrConflict`→`409`, `context.Canceled`→`499`, unexpected→`500` with cause). `jsonErrorHandler` serializes `errs.ErrorResponse`, and `newRequestLogger` logs at `ERROR` (`REQUEST_ERROR`) iff a cause is present (otherwise `INFO`/`REQUEST` with no `error` field).
+  3. On error, return `httpx.HTTPError(err)`:
+     - `*errs.ErrorResponse` → passed through with its status code.
+     - `errs.ErrUnauthorized`→`401`, `errs.ErrForbidden`→`403`, `errs.ErrNotFound`→`404`, `errs.ErrConflict`→`409`, `context.Canceled`→`499`.
+     - Any other error → `500` via `errs.NewInternalServerError().WithCause(err)`.
+     - `jsonErrorHandler` serializes `errs.ErrorResponse` (masking any `>= 500` response body to the generic status message and never exposing `cause`).
+     - `newRequestLogger` logs at `ERROR` (`REQUEST_ERROR`) if and only if a `cause` is attached (otherwise `INFO`/`REQUEST` with no `error` field).
   4. Return `c.JSON(status, res)` or `c.NoContent(http.StatusNoContent)`.
 - **Forbidden in `api.go`:** SQL/`pgx`, business rules, string normalization, semantic validation, direct `Repo`/`Adapter` calls.
 - **Swagger comments:** Every handler MUST have complete swaggo comments (`@Summary`, `@Description`, `@ID`, `@Tags`, `@Produce`, `@Success`, `@Failure`, `@Router`, plus `@Accept`/`@Param` for request bodies). Reference `models.*` for payloads/responses and `errs.ErrorResponse` for error responses.
@@ -154,7 +155,7 @@ Include only the files a module actually needs (e.g., omit `repo.go` if a module
 - Use `service.go` for a single service; add `service_<name>.go` when splitting multiple services in one module.
 - Owns domain rules, orchestration, input normalization (e.g., `strings.TrimSpace`), and semantic validation.
 - **Validation errors:** Use `errs.NewValidationErrors()`, accumulate via `.AddField(field, msg)` / `.AddMessage(msg)`, check `.HasErrors()`, and return the `*errs.ErrorResponse`.
-- **Other errors:** Reuse `pkg/errs` sentinels (`errs.ErrUnauthorized`, `errs.ErrForbidden`, `errs.ErrNotFound`, `errs.ErrConflict`, `errs.ErrNilRequest`) or `*errs.ErrorResponse` constructors (`errs.NewNotFound`, `errs.NewConflict`, `errs.NewBadRequest`, `errs.NewError`, etc., attaching an underlying error via `.WithCause(err)` only when it should be logged at `ERROR`). Define module-level sentinel errors only when `pkg/errs` does not fit.
+- **Other errors:** Reuse `pkg/errs` sentinels (`errs.ErrUnauthorized`, `errs.ErrForbidden`, `errs.ErrNotFound`, `errs.ErrConflict`, `errs.ErrNilRequest`) or `*errs.ErrorResponse` constructors (`errs.NewBadRequest`, `errs.NewUnauthorized`, `errs.NewForbidden`, `errs.NewNotFound`, `errs.NewConflict`, `errs.NewInternalServerError`, `errs.NewError`). Attach an underlying error via `.WithCause(err)` ONLY when the request should be logged at `ERROR` (causes are never sent to clients). Define module-level sentinel errors only when `pkg/errs` does not fit.
 - **Ports:** Define narrow interfaces in `service*.go` and accept them in `NewService(...)`. Never depend on concrete `Repo` or `Adapter` types.
 
 ### `internal/<module>/repo.go` — Outbound PostgreSQL Adapter
@@ -170,7 +171,7 @@ Include only the files a module actually needs (e.g., omit `repo.go` if a module
 
 ### `internal/app/init.go` — Composition Root
 - Invoked exclusively by `cmd/server/main.go`.
-- Initializes bootstrap logger, config (`config.New`), configured logger, DB pool (`db.Pool`), Echo instance (validator via `httpx.NewValidator()`, `jsonErrorHandler`, middleware stack, `/`, `/healthz`, `/readyz`, optional `/swagger*` gated by `SWAGGER_ENABLED`), and wires each module (`NewRepo`/`NewAdapter` → `NewService` → `NewAPI`).
+- Initializes bootstrap logger, config (`config.New`), configured logger, DB pool (`db.Pool` with `db.PoolConfig`), Echo instance (`slog.New(zerolog.NewSlogHandler(*log))`, `httpx.NewValidator()`, `jsonErrorHandler`, middleware stack: validated `RequestID`, `RequestLogger`, `Recover`, `Secure`, `BodyLimit`, `ContextTimeout`; routes `/`, `/healthz`, `/readyz`, optional `/swagger*` gated by `SWAGGER_ENABLED`), and wires each module (`NewRepo`/`NewAdapter` → `NewService` → `NewAPI`).
 - Hosts top-level Swagger 2.0 metadata on `Init()` (`@title`, `@version`, `@description`, `@license.name`, `@BasePath /api/v1`, per-module `@tag.name`/`@tag.description`). Omit `@host` and `@schemes` so Swagger UI targets the serving origin.
 - Forbidden: business logic.
 
@@ -191,7 +192,7 @@ Include only the files a module actually needs (e.g., omit `repo.go` if a module
 5. Create `internal/<module>/repo.go` and/or `internal/<module>/adapter*.go` (plus `pkg/<client>/` only if reusable or wrapping adds value).
 6. Create `internal/<module>/api.go` with thin Echo handlers and complete swaggo comments (`errs.ErrorResponse` for failures).
 7. Wire `Repo`/`Adapter` → `Service` → `API` in `internal/app/init.go` and add `@tag.name` / `@tag.description` to `Init()`.
-8. Add APIHydra integration tests under `int-tests/<module>/` (`defaults.yaml` + numbered `*-steps.yaml`, mirroring `int-tests/todos/`).
+8. Add HTTP integration tests under `int-tests/<module>/` (read the APIHydra manual linked in Section 6 before writing or editing integration tests, and mirror `int-tests/todos/`).
 9. Run `make swag-v1`, then `make pre-commit` (plus `make int-tests` against PostgreSQL, and `make deps && make deps-audit` if `go.mod` changed).
 
 ### Adding a Configuration Option
@@ -201,9 +202,10 @@ Include only the files a module actually needs (e.g., omit `repo.go` if a module
 
 ---
 
-## 6. Unit Testing Rules
+## 6. Testing Rules
 
-- **Mandatory 100.0% coverage scope:** Every function in `internal/<module>/service*.go` MUST have `100.0%` test coverage (enforced by `make cover`). Place tests in `internal/<module>/service*_test.go`.
+### Unit Testing
+- **Mandatory 100.0% coverage scope:** Every function in every `internal/<module>/service*.go` file on disk MUST have `100.0%` test coverage (enforced by `make cover` via `scripts/cover.sh`, which also fails if a service file has no tests). Place tests in `internal/<module>/service*_test.go`.
 - **Optional test scope:** Unit tests for `api.go`, `repo.go`, `adapter*.go`, and `pkg/` are optional (do not add boilerplate tests unless requested or adding non-trivial logic in `pkg/`).
 - **Test doubles:** Write small hand-written fakes in `service*_test.go` matching `fakeTodoRepository` in `internal/todos/service_test.go`. Do NOT use `mockgen` or reflection-based mock frameworks.
 - **Assertions:** Use `testify/assert` and `testify/require`. Use `t.Context()` for test contexts and `errors.AsType[T]` / `require.ErrorIs` for error checks.
@@ -214,16 +216,10 @@ Include only the files a module actually needs (e.g., omit `repo.go` if a module
 - **Pure 3rd-party helpers & 100% coverage:** If a pure library call inside `service*.go` has an unreachable error branch or requires deterministic output in tests, inject a small function field (e.g., `newID func() string`) rather than leaving uncovered branches.
 - **Mandatory test linter rules:** Call `t.Parallel()` at the start of every test and subtest (`paralleltest`, `tparallel`), call `t.Helper()` in test helpers (`thelper`), and declare package-level sentinel errors instead of inline `errors.New(...)` (`err113`).
 
-### Integration Testing (`int-tests/` with APIHydra)
-
-End-to-end HTTP integration tests live in `int-tests/` and are executed with [APIHydra (`apih`)](https://github.com/divilla/apihydra) via `make int-tests`. Inspect `int-tests/root.yaml`, `int-tests/health-steps.yaml`, and `int-tests/todos/` as the canonical reference implementation before adding tests for a new module.
-
-- **Stage & directory layout:** `int-tests/root.yaml` (`kind: root`) defines Stage 0 shared defaults (`base_url`, `Accept`, `timeout`, `retries`, cookie policy). Stage 0 `*-steps.yaml` files (health/readiness probes and any future shared auth/session bootstrap) execute and join before Stage 1 module directories (`int-tests/<module>/`) start.
-- **Defaults inheritance:** Defaults cascade `root.yaml` → `<module>/defaults.yaml` → `spec.defaults` → `request.defaults`. Each module's `defaults.yaml` (`kind: defaults`) sets `base_path: /api/v1/<module>`, merges `Content-Type: application/json`, and sets `disable_cookies` as appropriate (leave `base_path` unset in `root.yaml` so Stage 0 root probes work).
-- **Ordering & parallelism:** In default mode (`-p 1`), numbered `*-steps.yaml` files within a module directory (`01-crud-steps.yaml`, `02-errors-steps.yaml`) run serially in ascending filename order, while sibling module directories at Stage 1 run concurrently. Never introduce cross-module dependencies between concurrent sibling directories.
-- **Self-contained scenarios:** Every steps file MUST create its own test records, assert `expected_status`, `expected_types`, and projected `expected_body` (extra response fields are ignored by APIHydra projection), and delete any records it created so runs remain repeatable on both empty and seeded databases.
-- **Variables & captures:** APIHydra's store is run-wide and write-once. Prefix `vars` and `capture` keys by `<module>_<scenario>_*` to avoid collisions, quote numeric/boolean-looking `vars` as YAML strings, and use `$name` for full JSON values vs. `${name}` inside JSON strings.
-- **Response body constraint & debugging:** `apih` runs `jq` against non-empty response bodies, so steps should target JSON or empty-body (`204`/`HEAD`) endpoints. Flip `debug: true` temporarily on a step to inspect the raw `curl` command and step JSON, and revert it to `false`/omitted before committing.
+### Integration Testing (`int-tests/`)
+- End-to-end HTTP integration tests live in `int-tests/` (mirroring `internal/<module>/`, with `int-tests/todos/` as the reference suite) and are executed via `make int-tests`.
+- This project uses **APIHydra (`apih`)** for integration testing: `https://github.com/divilla/apihydra`
+- **On-demand manual rule:** Do NOT fetch or read the APIHydra manual on every task. Read the manual at `https://github.com/divilla/apihydra` (and inspect existing files in `int-tests/`) ONLY when adding or modifying integration tests.
 
 ---
 
@@ -247,7 +243,7 @@ Follow these rules proactively so `make pre-commit` passes on the first run:
 
 ## 8. Quality Gates & `Makefile` Commands
 
-ALWAYS invoke `Makefile` targets instead of calling `go`, `golangci-lint`, `swag`, `govulncheck`, or `migrate` directly.
+ALWAYS invoke `Makefile` targets instead of calling `go`, `golangci-lint`, `swag`, `govulncheck`, `migrate`, or `apih` directly.
 
 ### Mandatory Post-Edit Gate
 
@@ -257,7 +253,7 @@ Run after every Go code edit; a task is NOT complete until this exits `0`:
 make pre-commit
 ```
 
-Executes in order: `format` (`go fix`, `golangci-lint fmt`) → `linter-golangci` (`golangci-lint run`) → `test` (`go test -race -covermode atomic ./internal/... ./pkg/...`) → `cover` (verifies `100.0%` on every function in every `internal/<module>/service*.go`).
+Executes in order: `format` (`go fix`, `golangci-lint fmt`) → `linter-golangci` (`golangci-lint run`) → `test` (`go test -race -covermode atomic ./internal/... ./pkg/...`) → `cover` (`scripts/cover.sh`, verifying `100.0%` on every function in every `internal/<module>/service*.go` on disk).
 
 ### Conditional Gates
 
@@ -266,7 +262,7 @@ Executes in order: `format` (`go fix`, `golangci-lint fmt`) → `linter-golangci
 | Edited `api.go`, `internal/models/`, `pkg/errs/error_response.go`, or `internal/app/init.go` Swagger comments | `make swag-v1` | Run **before** `make pre-commit`. Uses `--parseInternal` (not `--parseDependency`) to keep `models.*` / `errs.*` schema names clean. |
 | Changed `go.mod`, `go.sum`, or third-party imports | `make deps` && `make deps-audit` | Runs `go mod tidy && go mod verify` and `govulncheck ./...`. |
 | Edited `.env` or `.env.*` | `make linter-dotenv` | Runs `dotenv-linter check -r .`. |
-| Edited HTTP routes, handlers, DTOs, repos, middleware, or `int-tests/` YAML | `make int-tests` | Runs APIHydra (`apih`) against PostgreSQL; reuses a running server or starts/stops `./cmd/server` temporarily and prints `apih` output. |
+| Edited HTTP routes, handlers, DTOs, repos, middleware, or `int-tests/` | `make int-tests` | Runs APIHydra (`apih`) via `scripts/int-tests.sh` against PostgreSQL (reuses a running server or starts/stops `./cmd/server` temporarily). |
 
 ### Operational Targets (Reference)
 

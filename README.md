@@ -1,164 +1,97 @@
 # go-echo-template
 
-RPC-style HTTP API template built with Go, Echo v5, pgx/v5, and zerolog. See [ARCHITECTURE.md](ARCHITECTURE.md) for architecture conventions and quality gates.
+A pragmatic, lightweight Go HTTP API template built on **Echo v5**, **pgx/v5**, and **zerolog**.
+
+Designed for clean, maintainable services—whether you are building a standalone **microservice**, a **modular monolith**, or a **monorepo** (including multi-service or full-stack monorepos)—without the ceremony of heavy enterprise frameworks.
+
+> **Using AI coding agents?** Architecture rules, boundaries, and quality gates live in [AGENTS.md](AGENTS.md).
+
+## Highlights
+
+- **Screaming Architecture** — Business features sit right under `internal/<module>/` (e.g., `internal/todos/`), making the domain immediately obvious while keeping reusable infrastructure isolated in `pkg/`.
+- **Full `zerolog` + Echo v5 Integration** — Structured logging wired directly into Echo's `slog` logger and request-logging middleware, alongside validated `X-Request-ID` propagation, security headers, body limits, timeouts, and graceful shutdown.
+- **Unified Custom Errors (`pkg/errs`)** — A single `ErrorResponse` type that doubles as a Go `error` and JSON API payload (`messages` + field-level `fields`), with built-in HTTP constructors, sentinel errors, `validator/v10` translation, and cause-based logging (internal causes log at `ERROR` and never leak to clients).
+- **Layered Configuration (`pkg/config`)** — Zero-boilerplate config via defaults → optional root `config.yaml` → `.env` → OS environment variables, including configurable `pgxpool` sizing and secret masking (`json:"-"`).
+- **SQL Migrations & Seed Workflow** — First-class `golang-migrate` support (`db/migrations/`) plus optional database creation and idempotent seed scripts (`db/sql/`).
+- **Auto-Generated Swagger UI** — OpenAPI/Swagger 2.0 docs generated from handler annotations (`make swag-v1`) and served at `/swagger` when `SWAGGER_ENABLED=true`.
+- **Thorough Testing & Quality `Makefile`** — Strict `golangci-lint` v2 config, race-detected unit tests with an enforced **100% service coverage gate**, declarative HTTP integration tests via [APIHydra](https://github.com/divilla/apihydra), and a polished `Makefile` tying everything together.
+- **Production-Ready Containers & CI** — Multi-stage `scratch` `Dockerfile`, Docker Compose stack with PostgreSQL, `/healthz` + `/readyz` probes, and GitHub Actions CI.
+
+## Tech Stack
+
+| Category | Libraries & Tools |
+| :--- | :--- |
+| **HTTP & Routing** | [Echo v5](https://github.com/labstack/echo) (RPC-style JSON endpoints) |
+| **Database & Migrations** | [pgx/v5](https://github.com/jackc/pgx) (`pgxpool`), [golang-migrate](https://github.com/golang-migrate/migrate) |
+| **Logging** | [zerolog](https://github.com/rs/zerolog) (integrated into Echo via `slog`) |
+| **Validation** | [validator/v10](https://github.com/go-playground/validator) + English translations |
+| **Configuration** | [cleanenv](https://github.com/ilyakaznacheev/cleanenv) + [godotenv](https://github.com/joho/godotenv) |
+| **API Docs** | [swaggo/echo-swagger v2](https://github.com/swaggo/echo-swagger) + `swag` |
+| **Testing & Quality** | [testify](https://github.com/stretchr/testify), [APIHydra (`apih`)](https://github.com/divilla/apihydra), `golangci-lint` v2, `govulncheck` |
+
+## Project Structure
+
+The codebase follows **Screaming Architecture** with a clean split between domain code (`internal/`) and domain-blind reusable infrastructure (`pkg/`):
+
+```text
+cmd/server/       # Minimal entrypoint (embeds time/tzdata)
+internal/
+├── app/          # Wiring, Echo setup, middleware, error handler, health & Swagger routes
+├── models/       # Shared domain entities and request/response DTOs
+└── todos/        # Reference business module (api.go, service.go, service_test.go, repo.go)
+pkg/
+├── config/       # Layered YAML / .env / environment configuration
+├── db/           # PostgreSQL pgxpool initialization & pool limits
+├── errs/         # Custom ErrorResponse, HTTP constructors, and sentinel errors
+├── httpx/        # Echo validator, BindValidate helper, and HTTP error mapping
+└── logger/       # zerolog setup
+db/               # SQL migrations (db/migrations/) and optional create/seed scripts (db/sql/)
+docs/             # Generated Swagger 2.0 artifacts (via make swag-v1)
+int-tests/        # Declarative APIHydra HTTP integration test suites
+scripts/          # Coverage enforcement and integration test runner scripts
+```
 
 ## Quickstart
 
-### Prerequisites
-
-- Go 1.26+
-- Docker & Docker Compose (for local PostgreSQL or full stack)
-- Dev tools (`make bin-deps` installs `golangci-lint`, `govulncheck`, `swag`, `migrate`, and `apih`)
-- `curl`, `jq`, and `git` (used by `apih` when running `make int-tests`)
-
-### Local Setup
+**Prerequisites:** Go 1.26+, Docker & Docker Compose, and `curl`/`jq`/`git` (for integration tests). Install dev CLIs anytime with `make bin-deps`.
 
 ```bash
-cp .env.example .env       # create local env config (not committed)
+cp .env.example .env       # or: cp config.yaml.defaults config.yaml
 make compose-up            # start PostgreSQL
 make db-migrate-up         # apply SQL migrations
-make db-seed               # optional: seed demo todos
-make run                   # start server
+make db-seed               # optional: insert sample todos
+make run                   # start API at http://localhost:8080
 ```
 
-With `.env` copied from `.env.example`, the server listens on `http://localhost:8080` and Swagger UI is available at `http://localhost:8080/swagger`.
+With `.env` copied from `.env.example`, Swagger UI is enabled at `http://localhost:8080/swagger`, liveness/readiness probes are at `/healthz` and `/readyz`, and the sample module is exposed at `/api/v1/todos/{list,get,create,update,delete}`.
 
-## Docker
+Prefer running everything in Docker?
 
 ```bash
-make compose-up            # start PostgreSQL only
-make compose-up-all        # build and start both PostgreSQL and the Go API
-make compose-down          # stop containers
-make docker-rm-volume      # stop containers and remove Docker Compose volumes
+make compose-up-all        # build and run PostgreSQL + API
+make db-migrate-up         # apply migrations on a fresh volume
+make compose-down          # stop containers (or make docker-rm-volume to reset data)
 ```
-
-When starting the full stack on a fresh volume with `make compose-up-all`, run `make db-migrate-up` (and optionally `make db-seed`) before calling `/api/v1/todos/*` endpoints.
-
-## Endpoints
-
-| Endpoint | Method | Description |
-| :--- | :--- | :--- |
-| `/` | `GET` | Basic greeting |
-| `/healthz` | `GET` | Liveness probe (`200 {"status":"ok"}`) |
-| `/readyz` | `GET` | Readiness probe (pings PostgreSQL; `200` or `503`) |
-| `/swagger` | `GET` | Redirects (`302`) to `/swagger/index.html` when `SWAGGER_ENABLED=true` |
-| `/api/v1/todos/list` | `POST` | List all todos |
-| `/api/v1/todos/get` | `POST` | Get todo by ID |
-| `/api/v1/todos/create` | `POST` | Create a new todo |
-| `/api/v1/todos/update` | `POST` | Update an existing todo |
-| `/api/v1/todos/delete` | `POST` | Delete todo by ID |
 
 ## Configuration
 
-The server supports configuration via a single root `config.yaml` file, a `.env` file, and OS environment variables. Both `config.yaml` and `.env` are gitignored; example templates are committed to the repository and are **not** loaded automatically at runtime.
+Configuration resolves in order of increasing precedence: **built-in defaults → `config.yaml` → `.env` → OS environment variables**. Both `config.yaml` and `.env` are gitignored; inspect [config.yaml.defaults](config.yaml.defaults) and [.env.example](.env.example) for the complete list of server, `pgxpool`, log level, and Swagger options.
 
-### Option 1: `.env` file
+## Testing & Makefile Workflow
 
-Copy `.env.example` to `.env` and adjust values as needed:
+Testing is split cleanly into two layers:
 
-```bash
-cp .env.example .env
-```
+- **Unit tests (`make test`, `make cover`)** — Fast, race-detected tests with hand-written fakes. `make cover` enforces **100% coverage** across every function in every module's business logic (`internal/<module>/service*.go`).
+- **Integration tests (`make int-tests`)** — End-to-end HTTP tests in `int-tests/` powered by [APIHydra (`apih`)](https://github.com/divilla/apihydra), organized per module (`int-tests/todos/`). Running `make int-tests` automatically reuses a running server or builds, starts, waits for `/readyz`, executes the suite, and shuts it down cleanly.
 
-`.env` is loaded automatically on startup via `godotenv`. Values already set in the OS environment are never overwritten by `.env`. `.env.example` is only a template and is never read by the application.
+The `Makefile` wraps the full day-to-day workflow (run `make help` for all targets):
 
-### Option 2: Root `config.yaml`
-
-The project uses a single optional `config.yaml` file in the workspace root (rather than environment-specific files in a `config/` directory). Copy `config.yaml.defaults` to `config.yaml` and adjust values as needed:
-
-```bash
-cp config.yaml.defaults config.yaml
-```
-
-`config.yaml.defaults` lists all available YAML configuration keys along with their default values (leaving settings without a default empty) and should be kept up to date whenever new options are added to `pkg/config`.
-
-### Precedence
-
-Configuration values are resolved from highest to lowest priority:
-
-1. **OS environment variables**
-2. **`.env`** (loaded into the environment for keys not already set in the OS)
-3. **`config.yaml`** (in the workspace root)
-4. **Built-in defaults** (`env-default` struct tags)
-
-### Available Options
-
-| YAML Key | Environment Variable | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `app_host` | `APP_HOST` | `localhost` | Server hostname |
-| `app_port` | `APP_PORT` | `8080` | Server port |
-| `http_graceful_timeout_seconds` | `HTTP_GRACEFUL_TIMEOUT_SECONDS` | `10` | Graceful HTTP shutdown timeout in seconds |
-| `http_max_body_bytes` | `HTTP_MAX_BODY_BYTES` | `1048576` | Maximum HTTP request body size in bytes (1 MiB) |
-| `log_level` | `LOG_LEVEL` | `info` | Application log level |
-| `pg_conn` | `PG_CONN` | *(none)* | PostgreSQL connection string (omitted from JSON/config debug logs) |
-| `pg_max_conns` | `PG_MAX_CONNS` | `10` | Maximum PostgreSQL connection pool size |
-| `pg_max_conn_idle_seconds` | `PG_MAX_CONN_IDLE_SECONDS` | `1800` | Maximum PostgreSQL connection idle time in seconds |
-| `pg_max_conn_lifetime_seconds` | `PG_MAX_CONN_LIFETIME_SECONDS` | `3600` | Maximum PostgreSQL connection lifetime in seconds |
-| `pg_min_conns` | `PG_MIN_CONNS` | `0` | Minimum PostgreSQL connection pool size |
-| `swagger_enabled` | `SWAGGER_ENABLED` | `false` | Enable Swagger UI endpoints (`/swagger/*`) |
-
-### Log Levels
-
-`LOG_LEVEL` / `log_level` is case-insensitive and supports all standard `zerolog` levels:
-
-- `trace`
-- `debug`
-- `info` *(default; also used as fallback when empty or invalid)*
-- `warn`
-- `error`
-- `fatal`
-- `panic`
-- `disabled`
-
-When set to `debug` (or `trace`), the server logs the loaded configuration after applying `LOG_LEVEL` (with `pg_conn` excluded via `json:"-"`).
-
-## Database
-
-Database commands read `PG_CONN` from your environment or `.env` (`.env.example` is not loaded automatically):
-
-| Command | Description |
+| Command | Purpose |
 | :--- | :--- |
-| `make db-create` | *(Optional)* Creates the database from `PG_CONN` via `db/sql/create.sql` using local `psql` when installed or falling back to the Docker Compose `db` container (skipped if it already exists; Docker Compose also creates `todos` automatically on first boot). |
-| `make db-migrate-create NAME=<name>` | Creates a new `<timestamp>_<name>.{up,down}.sql` migration pair in `db/migrations/`. |
-| `make db-migrate-up` | Applies all pending SQL migrations in `db/migrations/`. |
-| `make db-migrate-down` | Rolls back the latest migration (1 step). |
-| `make db-seed` | *(Optional)* Seeds demo data via `db/sql/seed.sql` using local `psql` when installed or falling back to the Docker Compose `db` container (idempotent; run `make db-migrate-up` first). |
-
-Typical local setup:
-
-```bash
-make compose-up        # start PostgreSQL
-make db-create         # optional if DB already exists
-make db-migrate-up     # apply schema migrations
-make db-seed           # optional demo data
-```
-
-## Integration Tests
-
-HTTP integration tests live in [`int-tests/`](int-tests/) and use [APIHydra (`apih`)](https://github.com/divilla/apihydra). The suite is organized by execution stage and mirrors `internal/<module>/`:
-
-```text
-int-tests/
-├── root.yaml                  # Stage 0: shared base_url, headers, timeout, retries, cookie policy
-├── health-steps.yaml          # Stage 0: /healthz, /readyz, and 404 JSON error probes
-└── todos/                     # Stage 1: reference module suite mirroring internal/todos/
-    ├── defaults.yaml          # Module defaults (base_path: /api/v1/todos, Content-Type, cookies)
-    ├── 01-crud-steps.yaml     # Self-contained create/get/list/update/delete + normalization lifecycle
-    └── 02-errors-steps.yaml   # Malformed JSON, validation (400), and not-found (404) contracts
-```
-
-With PostgreSQL running and migrations applied (`make compose-up && make db-migrate-up`), run:
-
-```bash
-make int-tests
-```
-
-`make int-tests` installs `apih` if missing, ensures the server is running and `/readyz` succeeds (reusing an already-running server, or building and starting `./cmd/server` temporarily and stopping it when done), and prints the `apih` output directly.
-
-To run a narrower selection or pass `apih` flags (such as serial mode `-p 0`):
-
-```bash
-make int-tests APIH_TARGET=int-tests/todos
-make int-tests APIH_TARGET=int-tests/todos/01-crud-steps.yaml:0-1
-make int-tests APIH_FLAGS="-p 0"
-```
+| `make pre-commit` | Full quality gate: format (`go fix` + `golangci-lint fmt`), lint, race tests, and 100% service coverage check |
+| `make int-tests` | Run APIHydra integration tests (supports `APIH_TARGET=...` and `APIH_FLAGS=...`) |
+| `make swag-v1` | Regenerate Swagger 2.0 docs in `docs/` |
+| `make db-migrate-create NAME=<name>` | Create a new timestamped `.up.sql` / `.down.sql` migration pair |
+| `make db-migrate-up` / `db-migrate-down` | Apply pending migrations or roll back the last step |
+| `make deps` / `make deps-audit` | Tidy/verify `go.mod` and run `govulncheck` |
+| `make bin-deps` | Install all required CLI tools (`golangci-lint`, `govulncheck`, `swag`, `migrate`, `apih`) |

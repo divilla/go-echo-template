@@ -19,7 +19,7 @@ coverage.txt
 docker-compose.yml
 docker-compose.yaml
 
-ARCHITECTURE.md
+AGENTS.md
 LICENSE
 Makefile
 README*
