@@ -140,7 +140,7 @@ func TestNewEchoBodyLimit(t *testing.T) {
 		e.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
-		assert.JSONEq(t, `{"message":"Request Entity Too Large"}`, rec.Body.String())
+		assert.JSONEq(t, `{"messages":["Request Entity Too Large"]}`, rec.Body.String())
 	})
 }
 
@@ -202,7 +202,7 @@ func TestJSONErrorHandler(t *testing.T) {
 		e.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.JSONEq(t, `{"message":"Internal Server Error"}`, rec.Body.String())
+		assert.JSONEq(t, `{"messages":["Internal Server Error"]}`, rec.Body.String())
 	})
 }
 
@@ -219,37 +219,37 @@ func TestResolveHTTPErrorEdgeCases(t *testing.T) {
 			name:     "5xx custom message is masked",
 			err:      echo.NewHTTPError(http.StatusInternalServerError, "secret db detail"),
 			wantCode: http.StatusInternalServerError,
-			wantBody: `{"message":"Internal Server Error"}`,
+			wantBody: `{"messages":["Internal Server Error"]}`,
 		},
 		{
 			name:     "zero status code falls back to 500",
 			err:      &echo.HTTPError{Code: 0, Message: "zero code detail"},
 			wantCode: http.StatusInternalServerError,
-			wantBody: `{"message":"Internal Server Error"}`,
+			wantBody: `{"messages":["Internal Server Error"]}`,
 		},
 		{
 			name:     "unregistered 599 status code falls back to 500",
 			err:      &echo.HTTPError{Code: 599, Message: "custom 599"},
 			wantCode: http.StatusInternalServerError,
-			wantBody: `{"message":"Internal Server Error"}`,
+			wantBody: `{"messages":["Internal Server Error"]}`,
 		},
 		{
 			name:     "non-error 200 status code falls back to 500",
 			err:      echo.NewHTTPError(http.StatusOK, "not an error"),
 			wantCode: http.StatusInternalServerError,
-			wantBody: `{"message":"Internal Server Error"}`,
+			wantBody: `{"messages":["Internal Server Error"]}`,
 		},
 		{
 			name:     "zero status code on ErrorResponse falls back to 500",
-			err:      &errs.ErrorResponse{Message: "zero code detail"},
+			err:      &errs.ErrorResponse{Messages: []string{"zero code detail"}},
 			wantCode: http.StatusInternalServerError,
-			wantBody: `{"message":"Internal Server Error"}`,
+			wantBody: `{"messages":["Internal Server Error"]}`,
 		},
 		{
 			name:     "4xx custom message is preserved",
 			err:      echo.NewHTTPError(http.StatusBadRequest, "custom bad request"),
 			wantCode: http.StatusBadRequest,
-			wantBody: `{"message":"custom bad request"}`,
+			wantBody: `{"messages":["custom bad request"]}`,
 		},
 	}
 
@@ -296,11 +296,11 @@ func TestCustomValidator(t *testing.T) {
 		ve, ok := errors.AsType[*errs.ErrorResponse](err)
 		require.True(t, ok)
 		assert.Equal(t, http.StatusBadRequest, ve.StatusCode())
-		assert.Equal(t, "validation errors", ve.Error())
-		assert.Equal(t, []errs.FieldError{
-			{Field: "id", Message: "id must be 1 or greater"},
-			{Field: "title", Message: "title is a required field"},
-		}, ve.Errors)
+		assert.Equal(t, "id:id must be 1 or greater; title:title is a required field", ve.Error())
+		assert.Equal(t, map[string][]string{
+			"id":    {"id must be 1 or greater"},
+			"title": {"title is a required field"},
+		}, ve.Fields)
 	})
 
 	t.Run("returns internal server error for non-struct input", func(t *testing.T) {
@@ -343,10 +343,9 @@ func TestCustomValidatorNestedJSONResponse(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.JSONEq(t, `{
-		"message": "validation errors",
-		"errors": [
-			{"field": "address.city", "message": "city is a required field"}
-		]
+		"fields": {
+			"address.city": ["city is a required field"]
+		}
 	}`, rec.Body.String())
 }
 
@@ -373,7 +372,7 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 		reqID := rec.Header().Get(echo.HeaderXRequestID)
 		require.NotEmpty(t, reqID)
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.JSONEq(t, `{"message":"Internal Server Error"}`, rec.Body.String())
+		assert.JSONEq(t, `{"messages":["Internal Server Error"]}`, rec.Body.String())
 
 		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 		require.Len(t, lines, 1)
@@ -405,7 +404,7 @@ func TestEchoLoggingAndRequestID(t *testing.T) {
 func TestEchoRequestLogLevels(t *testing.T) {
 	t.Parallel()
 
-	t.Run("logs 4xx client errors once at info level", func(t *testing.T) {
+	t.Run("logs 4xx client errors once at info level without error field", func(t *testing.T) {
 		t.Parallel()
 
 		var buf bytes.Buffer
@@ -428,6 +427,7 @@ func TestEchoRequestLogLevels(t *testing.T) {
 		assert.Contains(t, lines[0], `"message":"REQUEST"`)
 		assert.Contains(t, lines[0], `"status":404`)
 		assert.Contains(t, lines[0], `"request_id":"`+reqID+`"`)
+		assert.NotContains(t, lines[0], `"error":`)
 	})
 
 	t.Run("logs error when 5xx error occurs after committed response", func(t *testing.T) {
@@ -459,6 +459,100 @@ func TestEchoRequestLogLevels(t *testing.T) {
 		assert.Contains(t, lines[0], `"message":"REQUEST_ERROR"`)
 		assert.Contains(t, lines[0], "unexpected boom")
 	})
+}
+
+func TestEchoRequestLogCause(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		err         error
+		wantStatus  int
+		wantBody    string
+		wantLevel   string
+		wantMessage string
+		wantCause   string
+	}{
+		{
+			name:        "400 without cause logs info without error field",
+			err:         errs.NewBadRequest("bad input"),
+			wantStatus:  http.StatusBadRequest,
+			wantBody:    `{"messages":["bad input"]}`,
+			wantLevel:   `"level":"info"`,
+			wantMessage: `"message":"REQUEST"`,
+		},
+		{
+			name:        "400 with cause logs error with cause",
+			err:         errs.NewBadRequest("bad input").WithCause(errUnexpectedBoom),
+			wantStatus:  http.StatusBadRequest,
+			wantBody:    `{"messages":["bad input"]}`,
+			wantLevel:   `"level":"error"`,
+			wantMessage: `"message":"REQUEST_ERROR"`,
+			wantCause:   `"error":"unexpected boom"`,
+		},
+		{
+			name:        "500 without cause logs info without error field",
+			err:         errs.NewInternalServerError(),
+			wantStatus:  http.StatusInternalServerError,
+			wantBody:    `{"messages":["Internal Server Error"]}`,
+			wantLevel:   `"level":"info"`,
+			wantMessage: `"message":"REQUEST"`,
+		},
+		{
+			name:        "500 with cause logs error with cause",
+			err:         errs.NewInternalServerError().WithCause(errUnexpectedBoom),
+			wantStatus:  http.StatusInternalServerError,
+			wantBody:    `{"messages":["Internal Server Error"]}`,
+			wantLevel:   `"level":"error"`,
+			wantMessage: `"message":"REQUEST_ERROR"`,
+			wantCause:   `"error":"unexpected boom"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertRequestLogCase(t, tc.err, tc.wantStatus, tc.wantBody, tc.wantLevel, tc.wantMessage, tc.wantCause)
+		})
+	}
+}
+
+func assertRequestLogCase(
+	t *testing.T,
+	handlerErr error,
+	wantStatus int,
+	wantBody, wantLevel, wantMessage, wantCause string,
+) {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	log := zerolog.New(&buf).Level(zerolog.InfoLevel)
+	e, err := newEcho(&log, nil, &config.Config{HTTPMaxBodyBytes: testBodyLimitBytes})
+	require.NoError(t, err)
+
+	e.GET("/case", func(_ *echo.Context) error {
+		return handlerErr
+	})
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/case", http.NoBody)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	assert.Equal(t, wantStatus, rec.Code)
+	assert.JSONEq(t, wantBody, rec.Body.String())
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], wantLevel)
+	assert.Contains(t, lines[0], wantMessage)
+
+	if wantCause != "" {
+		assert.Contains(t, lines[0], wantCause)
+	} else {
+		assert.NotContains(t, lines[0], `"error":`)
+	}
 }
 
 type fakePinger struct {
@@ -575,7 +669,7 @@ func TestRequestTimeout(t *testing.T) {
 		assert.Positive(t, remaining)
 		assert.LessOrEqual(t, remaining, httpRequestTimeout)
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
-		assert.JSONEq(t, `{"message":"Service Unavailable"}`, rec.Body.String())
+		assert.JSONEq(t, `{"messages":["Service Unavailable"]}`, rec.Body.String())
 
 		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 		require.Len(t, lines, 1)
@@ -604,7 +698,7 @@ func TestRequestTimeout(t *testing.T) {
 		e.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
-		assert.JSONEq(t, `{"message":"Service Unavailable"}`, rec.Body.String())
+		assert.JSONEq(t, `{"messages":["Service Unavailable"]}`, rec.Body.String())
 	})
 }
 
@@ -750,7 +844,7 @@ func TestClientCanceledErrorHandling(t *testing.T) {
 			reqID := rec.Header().Get(echo.HeaderXRequestID)
 			require.NotEmpty(t, reqID)
 			assert.Equal(t, httpx.StatusClientClosedRequest, rec.Code)
-			assert.JSONEq(t, `{"message":"Client Closed Request"}`, rec.Body.String())
+			assert.JSONEq(t, `{"messages":["Client Closed Request"]}`, rec.Body.String())
 
 			lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 			require.Len(t, lines, 1)

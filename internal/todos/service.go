@@ -47,7 +47,7 @@ func (s *Service) CreateTodo(ctx context.Context, req models.TodoCreateRequest) 
 
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		e.Add("title", "title cannot be empty")
+		e.AddField("title", "title cannot be empty")
 	}
 
 	req.Description = strings.TrimSpace(req.Description)
@@ -65,7 +65,7 @@ func (s *Service) UpdateTodo(ctx context.Context, req models.TodoUpdateRequest) 
 
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		e.Add("title", "title cannot be empty")
+		e.AddField("title", "title cannot be empty")
 	}
 
 	req.Description = strings.TrimSpace(req.Description)

@@ -256,28 +256,20 @@ const docTemplate = `{
         "errs.ErrorResponse": {
             "type": "object",
             "properties": {
-                "errors": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/errs.FieldError"
+                "fields": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
                     }
                 },
-                "message": {
-                    "type": "string",
-                    "example": "validation errors"
-                }
-            }
-        },
-        "errs.FieldError": {
-            "type": "object",
-            "properties": {
-                "field": {
-                    "type": "string",
-                    "example": "title"
-                },
-                "message": {
-                    "type": "string",
-                    "example": "title is a required field"
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

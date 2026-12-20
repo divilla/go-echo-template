@@ -11,7 +11,6 @@ import (
 	ut "github.com/go-playground/universal-translator"
 	"github.com/go-playground/validator/v10"
 	enTranslations "github.com/go-playground/validator/v10/translations/en"
-	"github.com/labstack/echo/v5"
 )
 
 const jsonTagParts = 2
@@ -59,15 +58,15 @@ func (cv *CustomValidator) Validate(i any) error {
 	}
 
 	if validationErrs, ok := errors.AsType[validator.ValidationErrors](err); ok {
-		e := errs.NewValidationErrors(err)
+		e := errs.NewValidationErrors()
 		for _, fe := range validationErrs {
-			e.Add(fieldPath(fe), fe.Translate(cv.trans))
+			e.AddField(fieldPath(fe), fe.Translate(cv.trans))
 		}
 
 		return e
 	}
 
-	return echo.ErrInternalServerError.Wrap(err)
+	return errs.NewInternalServerError().WithCause(err)
 }
 
 func fieldPath(fe validator.FieldError) string {

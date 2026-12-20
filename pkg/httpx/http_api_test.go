@@ -47,7 +47,11 @@ func TestBindValidate(t *testing.T) {
 
 		err := httpx.BindValidate(c, payload)
 		require.ErrorIs(t, err, errs.ErrNilRequest)
-		assert.Equal(t, http.StatusInternalServerError, echo.StatusCode(err))
+
+		er, ok := errors.AsType[*errs.ErrorResponse](err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusInternalServerError, er.StatusCode())
+		assert.Equal(t, errs.ErrNilRequest, er.Cause())
 	})
 
 	t.Run("returns bind error on invalid json", func(t *testing.T) {
@@ -109,7 +113,7 @@ func TestHTTPError(t *testing.T) {
 		t.Parallel()
 
 		src := errs.NewValidationErrors()
-		src.Add("title", "title cannot be empty")
+		src.AddField("title", "title cannot be empty")
 
 		err := httpx.HTTPError(src)
 
@@ -117,39 +121,65 @@ func TestHTTPError(t *testing.T) {
 		require.True(t, ok)
 		assert.Same(t, src, ve)
 		assert.Equal(t, http.StatusBadRequest, echo.StatusCode(err))
-		assert.Equal(t, []errs.FieldError{
-			{Field: "title", Message: "title cannot be empty"},
-		}, ve.Errors)
+		assert.NoError(t, ve.Cause())
+		assert.Equal(t, map[string][]string{
+			"title": {"title cannot be empty"},
+		}, ve.Fields)
 	})
 
-	t.Run("maps not found error to 404", func(t *testing.T) {
-		t.Parallel()
-
-		err := httpx.HTTPError(errs.ErrNotFound)
-
-		require.ErrorIs(t, err, errs.ErrNotFound)
-		assert.Equal(t, http.StatusNotFound, echo.StatusCode(err))
-	})
-
-	t.Run("maps canceled context to 499", func(t *testing.T) {
+	t.Run("maps canceled context to 499 without cause", func(t *testing.T) {
 		t.Parallel()
 
 		err := httpx.HTTPError(fmt.Errorf("query failed: %w", context.Canceled))
 
-		require.ErrorIs(t, err, context.Canceled)
-
-		he, ok := errors.AsType[*echo.HTTPError](err)
+		er, ok := errors.AsType[*errs.ErrorResponse](err)
 		require.True(t, ok)
-		assert.Equal(t, httpx.StatusClientClosedRequest, he.Code)
-		assert.Equal(t, httpx.StatusClientClosedRequestText, he.Message)
+		assert.Equal(t, httpx.StatusClientClosedRequest, er.StatusCode())
+		assert.Equal(t, []string{httpx.StatusClientClosedRequestText}, er.Messages)
+		assert.NoError(t, er.Cause())
 	})
 
-	t.Run("maps unexpected error to 500", func(t *testing.T) {
+	t.Run("maps unexpected error to 500 with cause", func(t *testing.T) {
 		t.Parallel()
 
 		err := httpx.HTTPError(errUnexpected)
 
 		require.ErrorIs(t, err, errUnexpected)
-		assert.Equal(t, http.StatusInternalServerError, echo.StatusCode(err))
+
+		er, ok := errors.AsType[*errs.ErrorResponse](err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusInternalServerError, er.StatusCode())
+		assert.Equal(t, []string{"Internal Server Error"}, er.Messages)
+		assert.Equal(t, errUnexpected, er.Cause())
 	})
+}
+
+func TestHTTPErrorSentinels(t *testing.T) {
+	t.Parallel()
+
+	sentinelCases := []struct {
+		name        string
+		sentinel    error
+		wantCode    int
+		wantMessage string
+	}{
+		{name: "unauthorized", sentinel: errs.ErrUnauthorized, wantCode: http.StatusUnauthorized, wantMessage: "Unauthorized"},
+		{name: "forbidden", sentinel: errs.ErrForbidden, wantCode: http.StatusForbidden, wantMessage: "Forbidden"},
+		{name: "not found", sentinel: errs.ErrNotFound, wantCode: http.StatusNotFound, wantMessage: "Not Found"},
+		{name: "conflict", sentinel: errs.ErrConflict, wantCode: http.StatusConflict, wantMessage: "Conflict"},
+	}
+
+	for _, tc := range sentinelCases {
+		t.Run("maps "+tc.name+" sentinel without cause", func(t *testing.T) {
+			t.Parallel()
+
+			err := httpx.HTTPError(fmt.Errorf("wrapped: %w", tc.sentinel))
+
+			er, ok := errors.AsType[*errs.ErrorResponse](err)
+			require.True(t, ok)
+			assert.Equal(t, tc.wantCode, er.StatusCode())
+			assert.Equal(t, []string{tc.wantMessage}, er.Messages)
+			assert.NoError(t, er.Cause())
+		})
+	}
 }

@@ -235,10 +235,10 @@ func assertBlankTitleError(t *testing.T, err error, repo *fakeTodoRepository) {
 	ve, ok := errors.AsType[*errs.ErrorResponse](err)
 	require.True(t, ok)
 	assert.Equal(t, http.StatusBadRequest, ve.StatusCode())
-	assert.EqualError(t, ve, "validation errors")
-	assert.Equal(t, []errs.FieldError{
-		{Field: "title", Message: "title cannot be empty"},
-	}, ve.Errors)
+	assert.EqualError(t, ve, "title:title cannot be empty")
+	assert.Equal(t, map[string][]string{
+		"title": {"title cannot be empty"},
+	}, ve.Fields)
 	assert.Zero(t, repo.calls)
 }
 

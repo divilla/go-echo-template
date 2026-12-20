@@ -17,7 +17,7 @@ const (
 
 func BindValidate[T any](c *echo.Context, req *T) error {
 	if req == nil {
-		return echo.ErrInternalServerError.Wrap(errs.ErrNilRequest)
+		return errs.NewInternalServerError().WithCause(errs.ErrNilRequest)
 	}
 
 	if err := c.Bind(req); err != nil {
@@ -32,17 +32,22 @@ func HTTPError(err error) error {
 		return nil
 	}
 
-	if ve, ok := errors.AsType[*errs.ErrorResponse](err); ok && ve != nil {
+	if er, ok := errors.AsType[*errs.ErrorResponse](err); ok && er != nil {
 		return err
 	}
 
-	if errors.Is(err, errs.ErrNotFound) {
-		return echo.ErrNotFound.Wrap(err)
+	switch {
+	case errors.Is(err, errs.ErrUnauthorized):
+		return errs.NewUnauthorized()
+	case errors.Is(err, errs.ErrForbidden):
+		return errs.NewForbidden()
+	case errors.Is(err, errs.ErrNotFound):
+		return errs.NewNotFound()
+	case errors.Is(err, errs.ErrConflict):
+		return errs.NewConflict()
+	case errors.Is(err, context.Canceled):
+		return errs.NewError(StatusClientClosedRequest, StatusClientClosedRequestText)
+	default:
+		return errs.NewInternalServerError().WithCause(err)
 	}
-
-	if errors.Is(err, context.Canceled) {
-		return echo.NewHTTPError(StatusClientClosedRequest, StatusClientClosedRequestText).Wrap(err)
-	}
-
-	return echo.ErrInternalServerError.Wrap(err)
 }

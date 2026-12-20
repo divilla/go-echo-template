@@ -217,14 +217,14 @@ func healthz(c *echo.Context) error {
 func readyz(pinger dbPinger) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if pinger == nil {
-			return echo.ErrServiceUnavailable
+			return errs.NewError(http.StatusServiceUnavailable)
 		}
 
 		ctx, cancel := context.WithTimeout(c.Request().Context(), dbReadyPingTimeout)
 		defer cancel()
 
 		if err := pinger.Ping(ctx); err != nil {
-			return echo.ErrServiceUnavailable.Wrap(err)
+			return errs.NewError(http.StatusServiceUnavailable).WithCause(err)
 		}
 
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
@@ -305,10 +305,12 @@ func newRequestLogger() (echo.MiddlewareFunc, error) {
 		LogResponseSize:  true,
 		HandleError:      true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
+			cause := logCause(v.Error)
+
 			level := slog.LevelInfo
 			msg := "REQUEST"
 
-			if isServerError(v.Status, v.Error) {
+			if cause != nil {
 				level = slog.LevelError
 				msg = "REQUEST_ERROR"
 			}
@@ -326,8 +328,8 @@ func newRequestLogger() (echo.MiddlewareFunc, error) {
 				slog.String("request_id", v.RequestID),
 			}
 
-			if v.Error != nil {
-				attrs = append(attrs, slog.String("error", v.Error.Error()))
+			if cause != nil {
+				attrs = append(attrs, slog.String("error", cause.Error()))
 			}
 
 			c.Logger().LogAttrs(c.Request().Context(), level, msg, attrs...)
@@ -337,18 +339,35 @@ func newRequestLogger() (echo.MiddlewareFunc, error) {
 	}.ToMiddleware()
 }
 
-func isServerError(status int, err error) bool {
-	if status >= http.StatusInternalServerError {
-		return true
-	}
-
+// logCause extracts the underlying error that should be logged at ERROR level.
+// For errs.ErrorResponse, logging is strictly controlled by whether a cause was
+// attached via WithCause, regardless of the HTTP status code.
+func logCause(err error) error {
 	if err == nil {
-		return false
+		return nil
 	}
 
-	code, _ := resolveHTTPError(err)
+	if er, ok := errors.AsType[*errs.ErrorResponse](err); ok {
+		return er.Cause()
+	}
 
-	return code >= http.StatusInternalServerError
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+
+	if status := echo.StatusCode(err); isValidHTTPErrorStatus(status) {
+		if status >= http.StatusInternalServerError {
+			if cause := errors.Unwrap(err); cause != nil {
+				return cause
+			}
+
+			return err
+		}
+
+		return nil
+	}
+
+	return err
 }
 
 func jsonErrorHandler(log *zerolog.Logger) echo.HTTPErrorHandler {
@@ -387,36 +406,29 @@ func statusMessage(code int) string {
 }
 
 func resolveHTTPError(err error) (code int, resp errs.ErrorResponse) {
-	if ve, ok := errors.AsType[*errs.ErrorResponse](err); ok && isValidHTTPErrorStatus(ve.StatusCode()) {
-		code = ve.StatusCode()
-		if code >= http.StatusInternalServerError {
-			return code, errs.ErrorResponse{Message: statusMessage(code)}
+	status := echo.StatusCode(err)
+
+	if ve, ok := errors.AsType[*errs.ErrorResponse](err); ok &&
+		status == ve.StatusCode() &&
+		isValidHTTPErrorStatus(status) {
+		if status >= http.StatusInternalServerError {
+			return status, errs.ErrorResponse{Messages: []string{statusMessage(status)}}
 		}
 
-		return code, *ve
+		return status, *ve
 	}
 
 	code = http.StatusInternalServerError
-	message := http.StatusText(code)
-
-	if status := echo.StatusCode(err); isValidHTTPErrorStatus(status) {
+	if isValidHTTPErrorStatus(status) {
 		code = status
-		message = statusMessage(code)
 	} else if errors.Is(err, context.Canceled) {
 		code = httpx.StatusClientClosedRequest
-		message = statusMessage(code)
 	}
 
-	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
-		if isValidHTTPErrorStatus(he.Code) {
-			code = he.Code
-			message = statusMessage(code)
-		}
-
-		if code < http.StatusInternalServerError && he.Message != "" {
-			message = he.Message
-		}
+	message := statusMessage(code)
+	if he, ok := errors.AsType[*echo.HTTPError](err); ok && code < http.StatusInternalServerError && he.Message != "" {
+		message = he.Message
 	}
 
-	return code, errs.ErrorResponse{Message: message}
+	return code, errs.ErrorResponse{Messages: []string{message}}
 }

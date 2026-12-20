@@ -2,22 +2,16 @@ basePath: /api/v1
 definitions:
   errs.ErrorResponse:
     properties:
-      errors:
+      fields:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      messages:
         items:
-          $ref: '#/definitions/errs.FieldError'
+          type: string
         type: array
-      message:
-        example: validation errors
-        type: string
-    type: object
-  errs.FieldError:
-    properties:
-      field:
-        example: title
-        type: string
-      message:
-        example: title is a required field
-        type: string
     type: object
   models.Todo:
     properties:
