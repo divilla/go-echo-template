@@ -1,0 +1,36 @@
+# Default configuration reference. Copy to config.yaml to customize locally.
+# Override sequence: APP_DEFAULTS -> config.yaml -> .env -> ENV_VARS
+
+# Server hostname
+app_host: localhost
+
+# Server port
+app_port: "8080"
+
+# Graceful HTTP shutdown timeout in seconds
+http_graceful_timeout_seconds: 10
+
+# Maximum HTTP request body size in bytes (1048576 = 1 MiB)
+http_max_body_bytes: 1048576
+
+# Log level: trace | debug | info | warn | error | fatal | panic | disabled
+log_level: info
+
+# PostgreSQL connection string (required; e.g. postgres://postgres:postgres@localhost:5432/todos?sslmode=disable)
+# sslmode: disable | allow | prefer | require | verify-ca | verify-full
+pg_conn:
+
+# Maximum PostgreSQL connection pool size
+pg_max_conns: 10
+
+# Maximum PostgreSQL connection idle time in seconds (1800 = 30m)
+pg_max_conn_idle_seconds: 1800
+
+# Maximum PostgreSQL connection lifetime in seconds (3600 = 1h)
+pg_max_conn_lifetime_seconds: 3600
+
+# Minimum PostgreSQL connection pool size
+pg_min_conns: 0
+
+# Enable Swagger UI endpoints (/swagger/*)
+swagger_enabled: false

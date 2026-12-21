@@ -1,0 +1,41 @@
+# Stage 0 checks run before any child module directory starts.
+# Place shared prerequisite steps (for example authentication/token capture) at Stage 0
+# so Stage 1 module directories inherit captured variables and cookies after the barrier.
+# Note: apih validates non-empty response bodies with jq, so steps target JSON or empty-body endpoints.
+app: apihydra
+kind: steps
+metadata:
+  name: service-probes
+  description: Verify liveness, readiness, custom request ID headers, and 404 JSON error responses.
+  labels: [int-tests, health, smoke]
+spec:
+  steps:
+    - request:
+        method: GET
+        path: /healthz
+        defaults:
+          headers:
+            X-Request-ID: apih-probe-001
+      response:
+        expected_status: 200
+        expected_types:
+          .status: [string]
+        expected_body: '{"status":"ok"}'
+
+    - request:
+        method: GET
+        path: /readyz
+      response:
+        expected_status: 200
+        expected_types:
+          .status: [string]
+        expected_body: '{"status":"ok"}'
+
+    - request:
+        method: GET
+        path: /api/v1/does-not-exist
+      response:
+        expected_status: 404
+        expected_types:
+          .messages: [array]
+        expected_body: '{"messages":["Not Found"]}'

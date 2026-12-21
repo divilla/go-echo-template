@@ -4,21 +4,27 @@ x-db-environment: &x-db-environment
   POSTGRES_PASSWORD: "postgres"
 
 x-backend-app-environment: &x-backend-app-environment
-  GOMAXPROCS: "1"
   APP_HOST: "0.0.0.0"
   APP_PORT: "8080"
+  HTTP_GRACEFUL_TIMEOUT_SECONDS: "10"
+  HTTP_MAX_BODY_BYTES: "1048576"
+  LOG_LEVEL: "info"
   PG_CONN: "postgres://postgres:postgres@db:5432/todos?sslmode=disable"
+  PG_MAX_CONNS: "10"
+  PG_MAX_CONN_IDLE_SECONDS: "1800"
+  PG_MAX_CONN_LIFETIME_SECONDS: "3600"
+  PG_MIN_CONNS: "0"
+  SWAGGER_ENABLED: "false"
 
 services:
   db:
-    container_name: db
     image: docker.io/library/postgres:18.7-alpine
     environment:
       <<: *x-db-environment
     volumes:
       - db_data:/var/lib/postgresql
     ports:
-      - "${PG_PORT:-5432}:5432"
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d todos"]
       interval: 5s
@@ -29,31 +35,21 @@ services:
         aliases:
           - db.lvh.me
 
-#  app:
-#    container_name: app
-#    platform: linux/amd64
-#    build:
-#      context: .
-#      dockerfile: Dockerfile
-#    environment:
-#      <<: *x-backend-app-environment
-#    ports:
-#      - "${APP_PORT:-8080}:8080"
-#    depends_on:
-#      db:
-#        condition: service_healthy
-#    deploy:
-#      resources:
-#        limits:
-#          cpus: "1.00"
-#          memory: "2Gb"
-#        reservations:
-#          cpus: "0.60"
-#          memory: "1Gb"
-#    networks:
-#      app_network:
-#        aliases:
-#          - app.lvh.me
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      <<: *x-backend-app-environment
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      app_network:
+        aliases:
+          - app.lvh.me
 
 networks:
   app_network:

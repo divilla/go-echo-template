@@ -1,13 +1,11 @@
 BASE_STACK = docker compose -f docker-compose.yaml
-INTEGRATION_TEST_STACK = $(BASE_STACK) -f docker-compose-integration-test.yml
-ALL_STACK = $(BASE_STACK)
 
 # HELP =================================================================================================================
 # This will output the help for each task
 # thanks to https://marmelab.com/blog/2016/02/29/auto-documented-makefile.html
 
 help: ## Display this help screen
-	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z0-9_-]+:.*?##/ { printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 .PHONY: help
 
 compose-up: ### Run docker compose (database only)
@@ -18,13 +16,8 @@ compose-up-all: ### Run docker compose (database and backend)
 	$(BASE_STACK) up --build -d
 .PHONY: compose-up-all
 
-compose-up-integration-test: ### Run docker compose with integration test
-	$(INTEGRATION_TEST_STACK) up --build --abort-on-container-exit --exit-code-from integration-test; exit_code=$$?; \
-	$(INTEGRATION_TEST_STACK) down --remove-orphans; exit $$exit_code
-.PHONY: compose-up-integration-test
-
 compose-down: ### Down docker compose
-	$(ALL_STACK) down --remove-orphans
+	$(BASE_STACK) down --remove-orphans
 .PHONY: compose-down
 
 swag-v1: ### generate Swagger 2.0 docs
@@ -45,17 +38,15 @@ fix-diff: ### Show code changes by `go fix`
 
 format: ### Run code formatter
 	go fix ./...
-	gofumpt -l -w .
-	gci write . --skip-generated -s standard -s default
+	golangci-lint fmt
 .PHONY: format
 
-run: deps swag-v1 ### run server with updated swagger docs
-	go mod download && \
+run: ### run server
 	CGO_ENABLED=0 go run ./cmd/server
 .PHONY: run
 
-docker-rm-volume: ### remove docker volume
-	docker volume rm go-echo-template_db_data
+docker-rm-volume: ### remove docker compose volumes
+	$(BASE_STACK) down -v
 .PHONY: docker-rm-volume
 
 linter-golangci: ### check by golangci linter
@@ -67,72 +58,93 @@ linter-dotenv: ### check by dotenv linter
 .PHONY: linter-dotenv
 
 test: ### run test
-	go test -v -race -covermode atomic -coverprofile=coverage.txt ./internal/... ./pkg/...
+	go test -race -covermode atomic -coverprofile=coverage.txt ./internal/... ./pkg/...
 .PHONY: test
 
 cover: test ### verify 100% unit test coverage for module services
-	@go tool cover -func=coverage.txt | awk '\
-		/\/internal\/(app|models)\// { next } \
-		/\/internal\/[^/]+\/service[^/]*\.go:/ { \
-			found = 1; \
-			print; \
-			if ($$NF != "100.0%") { fail = 1 } \
-		} \
-		END { \
-			if (!found) { print "No module service files found in coverage.txt" > "/dev/stderr"; exit 1 } \
-			if (fail) { print "Service coverage must be 100.0%" > "/dev/stderr"; exit 1 } \
-		}'
+	@./scripts/cover.sh coverage.txt
 .PHONY: cover
 
-integration-test: ### run integration-test
-	go clean -testcache && go test -v ./integration-test/...
-.PHONY: integration-test
+APIH_FLAGS ?=
+APIH_TARGET ?= int-tests
 
-ifneq ($(filter db-init migrate-up migrate-down,$(MAKECMDGOALS)),)
-_PG_CONN := $(PG_CONN)
-ifeq ($(_PG_CONN),)
--include .env
-_PG_CONN := $(PG_CONN)
-endif
-ifeq ($(_PG_CONN),)
--include .env.example
-_PG_CONN := $(PG_CONN)
-endif
-PG_CONN := $(_PG_CONN)
+int-tests: ### run APIHydra integration tests (starts server if not running)
+	@./scripts/int-tests.sh $(APIH_FLAGS) $(APIH_TARGET)
+.PHONY: int-tests
+
+ifneq ($(PG_CONN),)
+export PG_CONN
 endif
 
-migrate-create:  ### create new migration
-	migrate create -ext sql -dir db/migrations '$(word 2,$(MAKECMDGOALS))'
-.PHONY: migrate-create
+define LOAD_PG_CONN
+if [ -z "$$PG_CONN" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+test -n "$$PG_CONN" || { echo "PG_CONN is not set (copy .env.example to .env or pass PG_CONN=...)" >&2; exit 1; }
+endef
 
-db-init: ### initialize database
+define PARSE_PG_CONN
+$(LOAD_PG_CONN); \
+case "$$PG_CONN" in *://*) ;; *) echo "PG_CONN must include a scheme (e.g. postgres://...)" >&2; exit 1 ;; esac; \
+scheme=$${PG_CONN%%://*}; \
+rest=$${PG_CONN#*://}; \
+authority=$${rest%%/*}; \
+case "$$authority" in *@*) ;; *) echo "PG_CONN must include a user" >&2; exit 1 ;; esac; \
+userinfo=$${authority%@*}; \
+user=$${userinfo%%:*}; \
+test -n "$$user" || { echo "PG_CONN must include a user" >&2; exit 1; }; \
+case "$$rest" in */*) ;; *) echo "PG_CONN must include a database name" >&2; exit 1 ;; esac; \
+path=$${rest#*/}; \
+db=$${path%%\?*}; \
+test -n "$$db" || { echo "PG_CONN must include a database name" >&2; exit 1; }; \
+case "$$path" in *\?*) query="?$${path#*\?}" ;; *) query="" ;; esac; \
+maint_conn="$$scheme://$$authority/postgres$$query"
+endef
+
+db-create: ### create database
+	@set -e; \
+	$(PARSE_PG_CONN); \
+	if command -v psql >/dev/null 2>&1; then \
+		psql "$$maint_conn" -v ON_ERROR_STOP=1 -v dbname="$$db" < db/sql/create.sql; \
+	else \
+		$(BASE_STACK) exec -T db psql -U "$$user" -v ON_ERROR_STOP=1 -v dbname="$$db" -d postgres < db/sql/create.sql; \
+	fi
+.PHONY: db-create
+
+db-seed: ### seed demo data
+	@set -e; \
+	$(PARSE_PG_CONN); \
+	if command -v psql >/dev/null 2>&1; then \
+		psql "$$PG_CONN" -v ON_ERROR_STOP=1 < db/sql/seed.sql; \
+	else \
+		$(BASE_STACK) exec -T db psql -U "$$user" -v ON_ERROR_STOP=1 -d "$$db" < db/sql/seed.sql; \
+	fi
+.PHONY: db-seed
+
+db-migrate-create: ### create new migration (NAME=<name>)
+	@test -n '$(NAME)' || { echo "Usage: make db-migrate-create NAME=<name>" >&2; exit 1; }
 	@command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
-	@conn='$(PG_CONN)'; \
-	rest=$${conn#*://}; \
-	authority=$${rest%%/*}; \
-	case "$$authority" in *@*) ;; *) echo "PG_CONN must include a user" >&2; exit 1 ;; esac; \
-	userinfo=$${authority%@*}; \
-	user=$${userinfo%%:*}; \
-	test -n "$$user" || { echo "PG_CONN must include a user" >&2; exit 1; }; \
-	case "$$rest" in */*) ;; *) echo "PG_CONN must include a database name" >&2; exit 1 ;; esac; \
-	path=$${rest#*/}; \
-	db=$${path%%\?*}; \
-	test -n "$$db" || { echo "PG_CONN must include a database name" >&2; exit 1; }; \
-	$(BASE_STACK) exec -T db psql -U "$$user" -v ON_ERROR_STOP=1 -d "$$db" < db/sql/init.sql
-.PHONY: db-init
+	migrate create -ext sql -dir db/migrations '$(NAME)'
+.PHONY: db-migrate-create
 
-migrate-up: ### migration up
-	migrate -path db/migrations -database '$(PG_CONN)' up
-.PHONY: migrate-up
+db-migrate-up: ### run migrations up
+	@set -e; \
+	$(LOAD_PG_CONN); \
+	command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest; \
+	migrate -path db/migrations -database "$$PG_CONN" up
+.PHONY: db-migrate-up
 
-migrate-down: ### migration down (1 step)
-	migrate -path db/migrations -database '$(PG_CONN)' down 1
-.PHONY: migrate-down
+db-migrate-down: ### run migrations down (1 step)
+	@set -e; \
+	$(LOAD_PG_CONN); \
+	command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest; \
+	migrate -path db/migrations -database "$$PG_CONN" down 1
+.PHONY: db-migrate-down
 
 bin-deps: ### install tools
-	go install tool
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install github.com/swaggo/swag/cmd/swag@v1.16.2
 	go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+	go install github.com/divilla/apihydra/cmd/apih@latest
 .PHONY: bin-deps
 
 pre-commit: format linter-golangci test cover ### run mandatory quality gates

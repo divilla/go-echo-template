@@ -10,7 +10,6 @@ import (
 
 // API exposes HTTP endpoints for todos.
 type API struct {
-	e *echo.Echo
 	g *echo.Group
 	s *Service
 }
@@ -18,7 +17,6 @@ type API struct {
 // NewAPI registers todo RPC routes on the Echo instance.
 func NewAPI(e *echo.Echo, s *Service) *API {
 	a := &API{
-		e: e,
 		g: e.Group("/api").Group("/v1").Group("/todos"),
 		s: s,
 	}
@@ -40,7 +38,7 @@ func NewAPI(e *echo.Echo, s *Service) *API {
 // @Tags        todos
 // @Produce     json
 // @Success     200 {array}  models.Todo          "List of todos"
-// @Failure     500 {object} models.ErrorResponse "Internal server error"
+// @Failure     500 {object} errs.ErrorResponse "Internal server error"
 // @Router      /todos/list [post]
 func (a *API) listTodos(c *echo.Context) error {
 	res, err := a.s.ListTodos(c.Request().Context())
@@ -61,9 +59,9 @@ func (a *API) listTodos(c *echo.Context) error {
 // @Produce     json
 // @Param       request body     models.TodoIDRequest true "Todo ID"
 // @Success     200     {object} models.Todo          "Todo item"
-// @Failure     400     {object} models.ErrorResponse "Invalid request payload or validation error"
-// @Failure     404     {object} models.ErrorResponse "Todo not found"
-// @Failure     500     {object} models.ErrorResponse "Internal server error"
+// @Failure     400     {object} errs.ErrorResponse "Invalid request payload or validation error"
+// @Failure     404     {object} errs.ErrorResponse "Todo not found"
+// @Failure     500     {object} errs.ErrorResponse "Internal server error"
 // @Router      /todos/get [post]
 func (a *API) getTodo(c *echo.Context) error {
 	var req models.TodoIDRequest
@@ -71,7 +69,7 @@ func (a *API) getTodo(c *echo.Context) error {
 		return err
 	}
 
-	res, err := a.s.GetTodo(c.Request().Context(), &req)
+	res, err := a.s.GetTodo(c.Request().Context(), req)
 	if err != nil {
 		return httpx.HTTPError(err)
 	}
@@ -89,8 +87,8 @@ func (a *API) getTodo(c *echo.Context) error {
 // @Produce     json
 // @Param       request body     models.TodoCreateRequest true "Todo payload"
 // @Success     201     {object} models.Todo              "Created todo"
-// @Failure     400     {object} models.ErrorResponse     "Invalid request payload or validation error"
-// @Failure     500     {object} models.ErrorResponse     "Internal server error"
+// @Failure     400     {object} errs.ErrorResponse     "Invalid request payload or validation error"
+// @Failure     500     {object} errs.ErrorResponse     "Internal server error"
 // @Router      /todos/create [post]
 func (a *API) createTodo(c *echo.Context) error {
 	var req models.TodoCreateRequest
@@ -98,7 +96,7 @@ func (a *API) createTodo(c *echo.Context) error {
 		return err
 	}
 
-	res, err := a.s.CreateTodo(c.Request().Context(), &req)
+	res, err := a.s.CreateTodo(c.Request().Context(), req)
 	if err != nil {
 		return httpx.HTTPError(err)
 	}
@@ -116,9 +114,9 @@ func (a *API) createTodo(c *echo.Context) error {
 // @Produce     json
 // @Param       request body     models.TodoUpdateRequest true "Todo update payload"
 // @Success     200     {object} models.Todo              "Updated todo"
-// @Failure     400     {object} models.ErrorResponse     "Invalid request payload or validation error"
-// @Failure     404     {object} models.ErrorResponse     "Todo not found"
-// @Failure     500     {object} models.ErrorResponse     "Internal server error"
+// @Failure     400     {object} errs.ErrorResponse     "Invalid request payload or validation error"
+// @Failure     404     {object} errs.ErrorResponse     "Todo not found"
+// @Failure     500     {object} errs.ErrorResponse     "Internal server error"
 // @Router      /todos/update [post]
 func (a *API) updateTodo(c *echo.Context) error {
 	var req models.TodoUpdateRequest
@@ -126,7 +124,7 @@ func (a *API) updateTodo(c *echo.Context) error {
 		return err
 	}
 
-	res, err := a.s.UpdateTodo(c.Request().Context(), &req)
+	res, err := a.s.UpdateTodo(c.Request().Context(), req)
 	if err != nil {
 		return httpx.HTTPError(err)
 	}
@@ -144,9 +142,9 @@ func (a *API) updateTodo(c *echo.Context) error {
 // @Produce     json
 // @Param       request body models.TodoIDRequest true "Todo ID"
 // @Success     204          "Todo deleted"
-// @Failure     400 {object} models.ErrorResponse "Invalid request payload or validation error"
-// @Failure     404 {object} models.ErrorResponse "Todo not found"
-// @Failure     500 {object} models.ErrorResponse "Internal server error"
+// @Failure     400 {object} errs.ErrorResponse "Invalid request payload or validation error"
+// @Failure     404 {object} errs.ErrorResponse "Todo not found"
+// @Failure     500 {object} errs.ErrorResponse "Internal server error"
 // @Router      /todos/delete [post]
 func (a *API) deleteTodo(c *echo.Context) error {
 	var req models.TodoIDRequest
@@ -154,7 +152,7 @@ func (a *API) deleteTodo(c *echo.Context) error {
 		return err
 	}
 
-	if err := a.s.DeleteTodo(c.Request().Context(), &req); err != nil {
+	if err := a.s.DeleteTodo(c.Request().Context(), req); err != nil {
 		return httpx.HTTPError(err)
 	}
 

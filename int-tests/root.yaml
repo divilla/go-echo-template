@@ -1,0 +1,21 @@
+# Suite root for APIHydra (`apih`) integration tests.
+#
+# Defaults cascade from broadest to narrowest scope:
+#   root.yaml -> <module>/defaults.yaml -> steps spec.defaults -> step request.defaults
+#
+# Stage 0 steps in this directory (such as health probes or future auth bootstrap)
+# execute and join before Stage 1 module directories (such as todos/) start.
+# User manual: https://github.com/divilla/apihydra/blob/master/docs/user-manual/apih.md
+app: apihydra
+kind: root
+metadata:
+  name: go-echo-template-root
+  description: Root defaults for the go-echo-template APIHydra integration test suite.
+  labels: [int-tests, root]
+spec:
+  base_url: http://localhost:8080
+  headers:
+    Accept: application/json
+  disable_cookies: false
+  timeout: 10
+  retries: 1

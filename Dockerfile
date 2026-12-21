@@ -1,28 +1,26 @@
-# Step 1: Modules caching
-FROM docker.io/library/golang:1.27-alpine3.23 AS modules
+# Step 1: Builder
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26-alpine3.23 AS builder
 
-COPY go.mod go.sum /modules/
-
-WORKDIR /modules
-
-RUN go mod download
-
-# Step 2: Builder
-FROM docker.io/library/golang:1.27-alpine3.23 AS builder
-
-COPY --from=modules /go/pkg /go/pkg
-COPY . /app
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
 WORKDIR /app
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -o /bin/app ./cmd/server
+COPY go.mod go.sum ./
+RUN go mod download
 
-# Step 3: Final
+COPY . .
+
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /bin/app ./cmd/server
+
+# Step 2: Final
 FROM scratch
 
 COPY --from=builder /bin/app /app
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+
+USER 65532:65532
 
 EXPOSE 8080
 

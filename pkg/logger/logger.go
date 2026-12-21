@@ -8,28 +8,31 @@ import (
 )
 
 func New(level string) *zerolog.Logger {
-	var l zerolog.Level
-
-	switch strings.ToLower(level) {
-	case "error":
-		l = zerolog.ErrorLevel
-	case "warn":
-		l = zerolog.WarnLevel
-	case "info":
-		l = zerolog.InfoLevel
-	case "debug":
-		l = zerolog.DebugLevel
-	default:
-		l = zerolog.InfoLevel
+	l := parseLevel(level)
+	if l < zerolog.GlobalLevel() {
+		zerolog.SetGlobalLevel(l)
 	}
-
-	zerolog.SetGlobalLevel(l)
 
 	logger := zerolog.
 		New(os.Stdout).
+		Level(l).
 		With().
 		Timestamp().
 		Logger()
 
 	return &logger
+}
+
+func parseLevel(level string) zerolog.Level {
+	trimmed := strings.TrimSpace(level)
+	if trimmed == "" {
+		return zerolog.InfoLevel
+	}
+
+	l, err := zerolog.ParseLevel(trimmed)
+	if err != nil || l == zerolog.NoLevel || l < zerolog.TraceLevel || l > zerolog.Disabled {
+		return zerolog.InfoLevel
+	}
+
+	return l
 }

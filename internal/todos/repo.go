@@ -63,7 +63,7 @@ func (r *Repo) Get(ctx context.Context, id int64) (models.Todo, error) {
 }
 
 // Create inserts a new todo and returns the created record.
-func (r *Repo) Create(ctx context.Context, req *models.TodoCreateRequest) (models.Todo, error) {
+func (r *Repo) Create(ctx context.Context, req models.TodoCreateRequest) (models.Todo, error) {
 	return scanTodo(r.pool.QueryRow(ctx, `
 		insert into todo (title, description, completed)
 		values ($1, $2, $3)
@@ -72,7 +72,7 @@ func (r *Repo) Create(ctx context.Context, req *models.TodoCreateRequest) (model
 }
 
 // Update modifies an existing todo and returns the updated record.
-func (r *Repo) Update(ctx context.Context, req *models.TodoUpdateRequest) (models.Todo, error) {
+func (r *Repo) Update(ctx context.Context, req models.TodoUpdateRequest) (models.Todo, error) {
 	item, err := scanTodo(r.pool.QueryRow(ctx, `
 		update todo
 		set title = $2,
